@@ -7,7 +7,7 @@
 --   eleve          : voit seulement ce que ses cours lui ouvrent (règles du script 13), plus Lexique, Histoire et lieux
 -- « Éditrice » dans les règles = admin ou prof.
 -- Un compte qui n'est pas dans prive.membres ne voit rien. Un visiteur non connecté non plus.
--- ⚠️ Après avoir relancé ce script, relancer 06, 07, 08, 11, 13 puis 14 : il remet des droits de départ.
+-- ⚠️ Après avoir relancé ce script, relancer 06, 07, 08, 11, 13, 14 puis 15 : il remet des droits de départ.
 -- Ce script ne donne jamais plus que le 13 : relancé seul, les élèves voient moins, jamais plus.
 
 -- ---------- Membres ----------

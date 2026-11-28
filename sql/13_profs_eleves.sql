@@ -1,7 +1,7 @@
 -- 13_profs_eleves.sql
 -- Profs et élèves : le cours donné par une prof ouvre l'accès aux connaissances.
 -- À lancer dans Supabase → SQL Editor, APRÈS une sauvegarde (09_sauvegarde.sql) et juste avant de publier l'appli 5a.
--- Rejouable sans erreur. Si on relance un script plus ancien (02, 03, 06, 11…), relancer ensuite 13 puis 14.
+-- Rejouable sans erreur. Si on relance un script plus ancien (02, 03, 06, 11…), relancer ensuite 13, 14 puis 15.
 --
 -- 3 rôles :
 --   admin = Emma   : tout (sauf les steps privés et les bibliothèques des autres)

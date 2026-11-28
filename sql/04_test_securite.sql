@@ -1,6 +1,6 @@
 -- 04_test_securite.sql
 -- Test des règles d'accès (version profs et élèves, script 13), en se faisant passer pour chaque compte.
--- À lancer dans Supabase → SQL Editor, après 13_profs_eleves.sql, 14_appareils.sql et donnees/01_membres.sql.
+-- À lancer dans Supabase → SQL Editor, après 13_profs_eleves.sql, 14_appareils.sql, 15_acces_steps.sql et donnees/01_membres.sql.
 -- Il faut : 1 admin, 2 profs et 2 élèves dans prive.membres (les comptes réels servent ; seules des lignes « __test__ » sont créées).
 -- Rejouable : les lignes de test sont supprimées à la fin. Résultat attendu : toutes les lignes avec ok = true.
 
@@ -242,6 +242,70 @@ begin
   comptes := comptes || text 'Élève 2'; noms := noms || text 'ne voit aucun créateur de test'; oks := oks || ok;
   select count(*) into nb from public.lexique where id = id_lex; ok := (nb = 1);
   comptes := comptes || text 'Élève 2'; noms := noms || text 'voit le lexique'; oks := oks || ok;
+
+  reset role;
+  -- =================== ACCÈS DIRECT : la prof A donne le step B à l'élève 2 (script 15) ===================
+  perform set_config('request.jwt.claim.sub', prof_a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_a, 'role', 'authenticated', 'session_id', s_prof_a)::text, true);
+  set local role authenticated;
+  begin insert into public.acces_steps (step_id, eleve) values (id_step_b, eleve2); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'donne accès au step B à l''élève 2'; oks := oks || ok;
+  begin insert into public.acces_steps (step_id, eleve) values (id_prive_e1, eleve2); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ne peut pas donner accès à un step privé'; oks := oks || ok;
+  begin insert into public.acces_steps (step_id, eleve) values (id_step_a, prof_b); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ne peut pas donner accès à une prof'; oks := oks || ok;
+  select prenom_donneur into txt from public.acces_steps where step_id = id_step_b and eleve = eleve2; ok := (txt = prenom_prof_a);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'l''accès est signé de son prénom (rempli par la base)'; oks := oks || ok;
+
+  reset role;
+  -- =================== ACCÈS DIRECT : prof B ===================
+  perform set_config('request.jwt.claim.sub', prof_b::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_b, 'role', 'authenticated', 'session_id', s_prof_b)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.acces_steps where step_id = id_step_b; ok := (nb = 1);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'voit l''accès donné par la prof A'; oks := oks || ok;
+  delete from public.acces_steps where step_id = id_step_b; get diagnostics nb = row_count; ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas le retirer'; oks := oks || ok;
+
+  reset role;
+  -- =================== ACCÈS DIRECT : élève 2 ===================
+  perform set_config('request.jwt.claim.sub', eleve2::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', eleve2, 'role', 'authenticated', 'session_id', s_eleve2)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.steps where id = id_step_b; ok := (nb = 1); select count(*) into nb from public.createurs where id = id_autre; ok := ok and (nb = 1);
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'voit le step partagé et son créateur'; oks := oks || ok;
+  select prenom_donneur into txt from public.acces_steps where step_id = id_step_b; ok := (txt = prenom_prof_a);
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'voit son accès, avec le prénom de la prof'; oks := oks || ok;
+  delete from public.acces_steps where step_id = id_step_b; get diagnostics nb = row_count; ok := (nb = 0);
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'ne peut pas retirer l''accès'; oks := oks || ok;
+  begin insert into public.acces_steps (step_id, eleve) values (id_step_a, eleve2); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'ne peut pas se donner accès à un autre step'; oks := oks || ok;
+  begin insert into public.perso_steps (step_id, niveau) values (id_step_b, 'en_cours'); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'peut l''ajouter à sa bibliothèque (niveau, notes)'; oks := oks || ok;
+
+  reset role;
+  -- =================== ACCÈS DIRECT : élève 1 (pas concernée) ===================
+  perform set_config('request.jwt.claim.sub', eleve1::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', eleve1, 'role', 'authenticated', 'session_id', s_eleve1)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.steps where id = id_step_b; ok := (nb = 0); select count(*) into nb from public.acces_steps; ok := ok and (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne voit pas le step partagé avec l''élève 2'; oks := oks || ok;
+
+  reset role;
+  -- =================== ACCÈS DIRECT : la prof A retire l'accès ===================
+  perform set_config('request.jwt.claim.sub', prof_a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_a, 'role', 'authenticated', 'session_id', s_prof_a)::text, true);
+  set local role authenticated;
+  delete from public.acces_steps where step_id = id_step_b and eleve = eleve2; get diagnostics nb = row_count; ok := (nb = 1);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'retire l''accès'; oks := oks || ok;
+
+  reset role;
+  -- =================== ACCÈS DIRECT : élève 2 après le retrait ===================
+  perform set_config('request.jwt.claim.sub', eleve2::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', eleve2, 'role', 'authenticated', 'session_id', s_eleve2)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.steps where id = id_step_b; ok := (nb = 0);
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'ne voit plus le step'; oks := oks || ok;
 
   reset role;
   -- =================== APPAREILS : élève 2 sur un appareil non enregistré ===================

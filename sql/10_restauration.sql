@@ -1,6 +1,6 @@
 -- 10_restauration.sql
 -- Remet en place une sauvegarde faite avec 09_sauvegarde.sql. À n'utiliser qu'en cas de perte des données.
--- Avant : les scripts 01 à 13 doivent avoir été lancés (les tables existent) et les tables doivent être VIDES
+-- Avant : les scripts 01 à 15 doivent avoir été lancés (les tables existent) et les tables doivent être VIDES
 -- (le script s'arrête sinon : il n'écrase jamais rien). Les comptes (Authentication → Users) doivent exister :
 -- un rôle dont le compte n'existe plus est ignoré, ainsi que ses steps privés, ses présences et ses notes.
 -- Accepte les sauvegardes version 2 (depuis le script 13) et version 1 (avant) : dans une version 1,
@@ -16,7 +16,7 @@ COLLER_ICI
 $sauvegarde$::jsonb;
   t text;
   tables text[] := array['lieux', 'createurs', 'membres_crew', 'steps', 'lexique', 'histoire', 'histoire_createurs',
-                         'perso_steps', 'cours', 'cours_steps', 'cours_eleves', 'cours_createurs', 'notes_cours', 'modifications'];
+                         'perso_steps', 'cours', 'cours_steps', 'cours_eleves', 'cours_createurs', 'notes_cours', 'acces_steps', 'modifications'];
   n int;
 begin
   if d->>'version' not in ('1', '2') then raise exception 'Ce texte n''est pas une sauvegarde de Riddim (version 1 ou 2).'; end if;
@@ -67,6 +67,11 @@ begin
   insert into public.notes_cours
     select x.* from jsonb_populate_recordset(null::public.notes_cours, d->'notes_cours') x
     where exists (select 1 from prive.membres m where m.id = x.personne);
+  insert into public.acces_steps
+    select a.* from jsonb_populate_recordset(null::public.acces_steps, coalesce(d->'acces_steps', '[]')) a
+    where exists (select 1 from public.steps s where s.id = a.step_id)
+      and exists (select 1 from prive.membres m where m.id = a.eleve)
+      and exists (select 1 from prive.membres m where m.id = a.donne_par);
   if d->>'version' = '1' then   -- avant le script 13 : les notes étaient dans le cours
     insert into public.notes_cours (personne, cours_id, notes, modifie_le)
       select (c->>'personne')::uuid, (c->>'id')::bigint, c->>'notes', (c->>'modifie_le')::timestamptz

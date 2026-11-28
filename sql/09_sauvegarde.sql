@@ -32,6 +32,7 @@ select jsonb_build_object(
   'cours_eleves',       pg_temp.table_json('cours_eleves', 't.cours_id, t.eleve'),
   'cours_createurs',    pg_temp.table_json('cours_createurs', 't.cours_id, t.createur_id'),
   'notes_cours',        pg_temp.table_json('notes_cours', 't.cours_id, t.personne'),
+  'acces_steps',        pg_temp.table_json('acces_steps', 't.step_id, t.eleve'),
   'modifications',      (select coalesce(jsonb_agg(to_jsonb(t) order by t.table_nom, t.fiche_id), '[]') from public.modifications t),
   'membres',            (select coalesce(jsonb_agg(to_jsonb(t) order by t.id), '[]') from prive.membres t)
 )::text as sauvegarde;
