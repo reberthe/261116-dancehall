@@ -83,10 +83,14 @@ function coursParStep() {
   return vus;
 }
 
-// Mes steps : vus dans un de mes cours, ajoutés à la main, ou mes steps privés (seulement ceux que je vois encore)
+// Accès direct qu'une prof m'a donné à ce step (sql/15), ou null
+const monAcces = (stepId) => App.donnees.accesSteps.find((a) => a.step_id === stepId && a.eleve === App.uid) || null;
+
+// Mes steps : vus dans un de mes cours, partagés avec moi, ajoutés à la main, ou mes steps privés (seulement ceux que je vois encore)
 function idsMaBiblio(vus = coursParStep()) {
   const visibles = new Set(App.donnees.steps.map((s) => s.id));
   const ids = new Set([...vus.keys()].filter((id) => visibles.has(id)));
+  for (const a of App.donnees.accesSteps) if (a.eleve === App.uid && visibles.has(a.step_id)) ids.add(a.step_id);
   for (const p of App.donnees.perso.values()) if (p.dans_biblio && visibles.has(p.step_id)) ids.add(p.step_id);
   for (const s of App.donnees.steps) if (App.estAMoi(s)) ids.add(s.id);
   return ids;
@@ -138,8 +142,11 @@ function createursSansStep() {
   const etiquettes = filtresSteps.etiquettes;
   const mots = sansAccents(filtresSteps.recherche).split(/\s+/).filter(Boolean);
   const avecSteps = new Set(App.donnees.steps.filter((s) => !s.proprietaire).map((s) => s.createur_id));
+  // Un membre d'un crew (actuel ou ancien) sans step à son nom n'apparaît pas : on le trouve dans la fiche de son crew
+  const membres = new Set(App.donnees.membres.map((m) => m.personne_id));
   return App.donnees.createurs.filter((c) => {
     if (avecSteps.has(c.id)) return false;
+    if (c.type === "personne" && membres.has(c.id)) return false;
     if (etiquettes.length && !etiquettes.includes(c.etiquette)
         && !(c.etiquette === "mixte" && (etiquettes.includes("gyal") || etiquettes.includes("man")))) return false;
     if (filtresSteps.epoques.length && !(c.epoques || []).some((e) => filtresSteps.epoques.includes(e))) return false;
@@ -182,7 +189,9 @@ function ligneDeStep(s, avecCreateur, biblio) {
   if (biblio && biblio.ma && prive) {
     sous = [avecCreateur ? nomCreateurStep(s) : null, "À moi"].filter(Boolean).join(" · ");
   } else if (biblio && biblio.ma) {
-    sous = [avecCreateur ? nomCreateurStep(s) : null, resumeVus(biblio.vus.get(s.id))].filter(Boolean).join(" · ");
+    const acces = monAcces(s.id);
+    const vus = biblio.vus.get(s.id);
+    sous = [avecCreateur ? nomCreateurStep(s) : null, !vus && acces ? "Partagé par " + (acces.prenom_donneur || "ta prof") : resumeVus(vus)].filter(Boolean).join(" · ");
   } else {
     sous = avecCreateur ? sousTitreStep(s) : [s.epoque ? EPOQUES[s.epoque] : "Époque : ?", sc ? sc.nom : null].filter(Boolean).join(" · ");
   }
@@ -235,7 +244,7 @@ function dessinerSteps(contenu) {
     onclick: () => { basculer(); sauverFiltres(); App.redessiner(); } }, texte);
   const basculerDans = (liste, valeur) => { const i = liste.indexOf(valeur); if (i >= 0) liste.splice(i, 1); else liste.push(valeur); };
   if (ma) {   // d'où vient le step : mes cours, ou mes steps à moi
-    filtres.append(pilule("Mes cours", filtresSteps.origine === "cours", () => { filtresSteps.origine = filtresSteps.origine === "cours" ? "" : "cours"; }));
+    filtres.append(pilule("De mes profs", filtresSteps.origine === "cours", () => { filtresSteps.origine = filtresSteps.origine === "cours" ? "" : "cours"; }));
     filtres.append(pilule("Mes steps", filtresSteps.origine === "prives", () => { filtresSteps.origine = filtresSteps.origine === "prives" ? "" : "prives"; }));
   }
   if (App.aEspacePrive()) filtres.append(pilule("À travailler", filtresSteps.aTravailler, () => { filtresSteps.aTravailler = !filtresSteps.aTravailler; }));
@@ -463,6 +472,7 @@ function remplirFicheStep(c, id) {
       s.sources ? el("p", { class: "petit", text: s.sources }) : null));
   }
 
+  if (App.estEditrice() && !s.proprietaire) c.append(blocAcces(s));
   if (App.aEspacePrive()) c.append(blocBiblio(s.id));
   if (App.estEditrice()) {
     const m = App.modif("steps", s.id);
@@ -474,7 +484,8 @@ function remplirFicheStep(c, id) {
 function blocBiblio(stepId) {
   const vus = coursParStep().get(stepId) || [];
   const p = App.donnees.perso.get(stepId) || { niveau: null, a_travailler: false, notes: null, dans_biblio: false, reperes: null, video: null };
-  const dedans = vus.length > 0 || p.dans_biblio;
+  const acces = monAcces(stepId);
+  const dedans = vus.length > 0 || p.dans_biblio || !!acces;
   const ecrire = App.peutEcrirePrive();
 
   // Pas encore dans ma bibliothèque : un seul bouton pour l'ajouter
@@ -503,7 +514,9 @@ function blocBiblio(stepId) {
       histo.append(el("button", { type: "button", class: "ligne-cours", onclick: () => ouvrirFicheCours(c.id, "Retour") },
         el("span", {}, el("b", { text: majuscule(jourCourt(c.jour)) }), nomProf(c) ? " · " + nomProf(c) : ""), icone(ICONES.chevron, 16, 2.4)));
     }
-  } else histo.append(el("p", { class: "petit", text: "Ajouté à la main · pas encore vu en cours." }));
+  }
+  if (acces) histo.append(el("p", { class: "petit", text: "Partagé par " + (acces.prenom_donneur || "ta prof") + " le " + jourMois(acces.donne_le.slice(0, 10)) + "." }));
+  else if (!vus.length) histo.append(el("p", { class: "petit", text: "Ajouté à la main · pas encore vu en cours." }));
   bloc.append(histo);
 
   // Niveau (retoucher le niveau choisi l'enlève) et « À travailler » : enregistrés tout de suite
@@ -556,8 +569,8 @@ function blocBiblio(stepId) {
   dessinerVideo(false);
   bloc.append(zoneVideo);
 
-  // Retirer : seulement un step ajouté à la main et jamais vu en cours ; ses infos sont gardées
-  if (!vus.length && ecrire) {
+  // Retirer : seulement un step ajouté à la main, jamais vu en cours ni partagé par une prof ; ses infos sont gardées
+  if (!vus.length && !acces && ecrire) {
     bloc.append(el("div", { class: "ligne-boutons" }, el("button", { type: "button", class: "bouton-secondaire", onclick: async (e) => {
       e.currentTarget.disabled = true;
       if (await sauverPerso(stepId, { dans_biblio: false })) { message("Retiré de ta bibliothèque (ses infos sont gardées)"); App.rafraichir(); }
@@ -573,6 +586,69 @@ function blocBiblio(stepId) {
 
   function remplacer() { bloc.replaceWith(blocBiblio(stepId)); }
   return bloc;
+}
+
+// ---------- Accès directs (sql/15) : Emma et les profs donnent un step à des élèves, sans passer par un cours ----------
+function blocAcces(s) {
+  const lignes = App.donnees.accesSteps.filter((a) => a.step_id === s.id);
+  const bloc = el("div", { class: "bloc" },
+    el("div", { class: "prive-tete" }, el("h2", { text: "Accès donnés · " + lignes.length }),
+      App.peutEcrire() ? el("button", { type: "button", class: "lien-fermer", onclick: () => ouvrirDonnerAcces(s) }, "Donner accès") : null),
+    lignes.length
+      ? el("div", { class: "puces" }, lignes.map((a) => el("span", { class: "puce", text: (App.prenomMembre(a.eleve) || "?") + " · par " + (a.prenom_donneur || "?") })))
+      : el("p", { class: "petit", text: "Seulement par les cours pour l'instant." }),
+    el("p", { class: "aide" }, icone(ICONES.cadenas, 12, 2.4), " Les élèves cochées voient ce step et la fiche de son créateur, sans passer par un cours."));
+  return bloc;
+}
+
+function ouvrirDonnerAcces(s) {
+  const avant = new Map(App.donnees.accesSteps.filter((a) => a.step_id === s.id).map((a) => [a.eleve, a]));
+  const cochees = new Set(avant.keys());
+  // Un accès donné par une autre prof ne se retire pas (sauf par Emma)
+  const bloque = (id) => avant.has(id) && avant.get(id).donne_par !== App.uid && !App.estAdmin();
+  App.ouvrirTiroir((c) => {
+    const recherche = el("input", { type: "search", placeholder: "Chercher une élève", "aria-label": "Chercher une élève", autocomplete: "off" });
+    const liste = el("div", { class: "bloc-lignes" });
+    const eleves = App.donnees.membresListe.filter((m) => m.role === "eleve");
+    function dessiner() {
+      const mots = sansAccents(recherche.value).split(/\s+/).filter(Boolean);
+      liste.replaceChildren();
+      for (const m of eleves.filter((x) => mots.every((mot) => sansAccents(x.prenom).includes(mot)))) {
+        const caseEleve = el("input", { type: "checkbox", checked: cochees.has(m.id), disabled: bloque(m.id), "aria-label": m.prenom });
+        caseEleve.addEventListener("change", () => { if (caseEleve.checked) cochees.add(m.id); else cochees.delete(m.id); });
+        liste.append(el("label", { class: "ligne ligne-eleve" }, el("span", { class: "avatar-initiales", "aria-hidden": "true", text: m.prenom.slice(0, 2).toUpperCase() }),
+          el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: m.prenom }),
+            avant.has(m.id) ? el("span", { class: "ligne-sous", text: "Accès donné par " + (avant.get(m.id).prenom_donneur || "?") }) : null),
+          caseEleve));
+      }
+      if (!liste.childNodes.length) liste.append(el("p", { class: "petit", text: eleves.length ? "Personne ne s'appelle comme ça." : "Pas encore d'élève inscrite (Emma crée les comptes)." }));
+    }
+    recherche.addEventListener("input", dessiner);
+    dessiner();
+    const valider = el("button", { type: "button", class: "bouton-principal", onclick: async () => {
+      valider.disabled = true;
+      try {
+        for (const id of avant.keys()) if (!cochees.has(id) && !bloque(id)) {
+          const { error } = await App.client.from("acces_steps").delete().eq("step_id", s.id).eq("eleve", id);
+          if (error) throw error;
+        }
+        const nouveaux = [...cochees].filter((id) => !avant.has(id)).map((id) => ({ step_id: s.id, eleve: id }));
+        if (nouveaux.length) { const { error } = await App.client.from("acces_steps").insert(nouveaux); if (error) throw error; }
+        await App.chargerTout();
+        App.fermerFeuille();
+        message("Accès enregistrés");
+        App.rafraichir();
+      } catch (e) { message(erreurLisible(e), true); valider.disabled = false; }
+    } }, "Valider");
+    c.append(
+      el("span", { class: "tiroir-poignee", "aria-hidden": "true" }),
+      el("div", { class: "tiroir-titre" }, el("h1", { text: "Donner accès" }),
+        el("button", { type: "button", class: "lien-fermer", onclick: App.fermerFeuille }, "Fermer")),
+      el("p", { class: "petit", text: s.nom }),
+      el("label", { class: "champ-recherche" }, icone(ICONES.loupe, 18), recherche), liste,
+      el("p", { class: "aide" }, icone(ICONES.cadenas, 12, 2.4), " Un accès se retire par la prof qui l'a donné, ou par Emma."),
+      el("div", { class: "ligne-boutons" }, valider));
+  });
 }
 
 // Met à jour la ligne privée si elle existe, sinon la crée (pas d'« upsert » : il demanderait le droit de modifier step_id)

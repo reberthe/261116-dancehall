@@ -32,6 +32,7 @@ function donneesVides() {
     coursEleves: [],            // présences : celles de mes cours donnés, ou ma propre ligne
     coursCreateurs: [],         // créateurs abordés dans ces cours
     notesCours: new Map(),      // cours_id → mes notes sur ce cours
+    accesSteps: [],             // accès directs à un step (sql/15) : tous pour Emma et les profs, les siens pour une élève
     membresListe: [],           // { id, prenom, role } : pour cocher les présences (Emma et les profs)
     perso: new Map(),           // step_id → ligne de perso_steps (partie privée)
     modifs: new Map(),          // "table:id" → { prenom, modifie_le } (Emma et Jade seulement)
@@ -307,13 +308,14 @@ App.chargerTout = async function () {
   App.donnees.lieux = lieux;
   App.donnees.membres = membres;
   // Espace privé de la personne connectée (la base ne renvoie que ses lignes)
-  const [perso, cours, coursSteps, coursEleves, coursCreateurs, notesCours, modifs, membresListe] = await Promise.all([
+  const [perso, cours, coursSteps, coursEleves, coursCreateurs, notesCours, accesSteps, modifs, membresListe] = await Promise.all([
     toutLire("perso_steps", COLONNES_PERSO),
     toutLire("cours", "id, personne, type, titre, jour, prof_texte, prof_createur_id, salle, lien_chore, modifie_le", "id"),
     toutLire("cours_steps", "id, cours_id, step_id, nom_step", "id"),
     toutLire("cours_eleves", "cours_id, eleve"),
     toutLire("cours_createurs", "cours_id, createur_id"),
     toutLire("notes_cours", "cours_id, notes, modifie_le"),
+    toutLire("acces_steps", "step_id, eleve, donne_par, prenom_donneur, donne_le"),
     App.estEditrice() ? toutLire("modifications", "table_nom, fiche_id, prenom, modifie_le") : [],   // « modifié par » : Emma et les profs
     App.estEditrice() ? App.client.rpc("liste_membres").then(({ data, error }) => { if (error) throw error; return data || []; }) : [],
   ]);
@@ -323,6 +325,7 @@ App.chargerTout = async function () {
   App.donnees.coursCreateurs = coursCreateurs;
   App.donnees.notesCours = new Map(notesCours.map((n) => [n.cours_id, n]));
   App.donnees.membresListe = membresListe;
+  App.donnees.accesSteps = accesSteps;
   App.donnees.perso = new Map(perso.map((p) => [p.step_id, p]));
   App.donnees.modifs = new Map(modifs.map((m) => [m.table_nom + ":" + m.fiche_id, m]));
   App.derniereLecture = Date.now();

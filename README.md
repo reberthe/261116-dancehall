@@ -38,9 +38,10 @@ Tout le reste est dans les scripts `sql/`.
 10. `sql/12_reprise_bibliotheque.sql` : reprise faite une seule fois (version 4a6). Rejouable sans effet.
 11. `sql/13_profs_eleves.sql` : profs et élèves (rôles, cours donnés, présences, steps privés, notes de cours, toutes les règles d'accès de la partie privée et des steps). **Toujours en dernier.** La première fois, il efface les bibliothèques et les cours des élèves (faire une sauvegarde avant) ; ensuite il ne touche plus aux données.
 12. `sql/14_appareils.sql` : limite d'appareils (2 par élève, 3 par prof, pas de limite pour Emma).
-13. `sql/04_test_securite.sql` : 85 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
+13. `sql/15_acces_steps.sql` : donner accès à un step sans passer par un cours.
+14. `sql/04_test_securite.sql` : 99 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
 
-⚠️ Si on relance un script plus ancien (01, 02, 03, 06, 07, 08, 11…), relancer ensuite `13_profs_eleves.sql` puis `14_appareils.sql` : ce sont eux qui posent les règles d'accès finales. Relancés seuls, les anciens scripts ne donnent jamais plus d'accès (les élèves voient moins, jamais plus), mais l'appli peut ne plus marcher.
+⚠️ Si on relance un script plus ancien (01, 02, 03, 06, 07, 08, 11…), relancer ensuite `13_profs_eleves.sql`, `14_appareils.sql` puis `15_acces_steps.sql` : ce sont eux qui posent les règles d'accès finales. Relancés seuls, les anciens scripts ne donnent jamais plus d'accès (les élèves voient moins, jamais plus), mais l'appli peut ne plus marcher.
 
 ## 🚀 Passage à la version 5a (une seule fois, le même soir)
 
@@ -61,6 +62,19 @@ Dans Supabase → SQL Editor, dans cet ordre :
 - **Élève** : une seule liste, « Ma bibliothèque » (steps de ses cours + ses steps à elle, marqués « Privé »), filtres « Mes cours » / « Mes steps ». Le + ouvre directement « Nouveau step ». Dans l'onglet Cours : les cours où elle était (« Tu étais là ») et ses cours perso.
 - **Step à moi** (tout le monde) : même formulaire qu'un step commun, sans sources ; créateur choisi dans la liste ou tapé (« Autre »). Il peut porter le nom d'un step commun.
 - Emma voit les cours donnés de toutes les profs (présences, steps), pas leurs notes ni leurs steps privés.
+
+## 🔑 Donner accès à un step sans cours (version 5b, script 15)
+
+- Fiche d'un step (Emma et les profs) : bloc « Accès donnés » (« Léa · par Jade ») et bouton **« Donner accès »** : tiroir avec les élèves, une recherche et des cases à cocher.
+- L'élève cochée voit le step dans « Ma bibliothèque » (« Partagé par Jade ») et la fiche de son créateur, comme un step de cours. Filtre « De mes profs » : steps des cours + steps partagés.
+- Retirer un accès : la prof qui l'a donné, ou Emma (les autres cases sont grisées). Une élève ne peut ni donner ni retirer un accès, ni retirer de sa bibliothèque un step partagé.
+- Seulement des steps communs (jamais un step privé), seulement à des comptes élèves.
+
+## 🧑‍🤝‍🧑 Un crew et ses steps (version 5c)
+
+- Formulaire d'un créateur (crew ou personne, nouveau ou en modification) : bloc **« Steps créés »**. On choisit des steps de la base (la recherche indique leur créateur actuel) ou on en crée de nouveaux (« + Nouveau step « … » », nom seulement, à compléter ensuite).
+- Un step qui avait déjà un autre créateur change de créateur : un rappel le dit avant d'enregistrer (« ← Bogle »). Retirer un step le laisse en « Créateur inconnu ».
+- Steps → Commune → Par créateur : un membre d'un crew (actuel ou ancien) **sans step à son nom n'apparaît plus**. Il reste dans la fiche de son crew et sur la carte.
 
 ## 📱 Appareils (script 14)
 

@@ -351,6 +351,74 @@ function ouvrirFormulaireCreateur(id, typeDepart = "personne", retour = "Carte")
     const liens = el("textarea", { placeholder: "Un lien par ligne (https://…)", autocapitalize: "off", autocorrect: "off", spellcheck: "false" });
     liens.value = cr ? (cr.liens || []).join("\n") : "";
 
+    // ---------- Steps créés : choisis dans la base, ou nouveaux (nom seulement) ----------
+    // { id (vide pour un nouveau), nom, ancien (créateur d'avant, pour le rappel) }
+    const choisis = cr ? stepsDe(cr.id).map((s) => ({ id: s.id, nom: s.nom, ancien: cr.id })) : [];
+    const departIds = new Set(choisis.map((x) => x.id));
+    const zoneChoisis = el("div", { class: "puces" });
+    const rechercheStep = el("input", { type: "search", placeholder: "Chercher un step…", "aria-label": "Chercher un step", autocomplete: "off" });
+    const resultats = el("div", { class: "liste" });
+    const rappel = el("p", { class: "rappel", role: "status" });
+    const titreSteps = el("h2");
+    const communs = () => App.donnees.steps.filter((s) => !s.proprietaire);
+    function dessinerSteps() {
+      titreSteps.textContent = "Steps créés · " + choisis.length;
+      zoneChoisis.replaceChildren(...choisis.map((x, i) => {
+        const autre = x.ancien && x.ancien !== (cr && cr.id) ? App.createur(x.ancien) : null;
+        return el("span", { class: "puce choisie" }, x.nom,
+          !x.id ? el("span", { class: "puce-note", text: "nouveau" }) : autre ? el("span", { class: "puce-note", text: "← " + autre.nom }) : null,
+          el("button", { type: "button", class: "retirer", "aria-label": "Retirer " + x.nom, onclick: () => { choisis.splice(i, 1); dessinerSteps(); } }, "✕"));
+      }));
+      if (!choisis.length) zoneChoisis.append(el("span", { class: "petit", text: "Aucun step pour l'instant." }));
+      // Rappel : des steps vont changer de créateur
+      const deplaces = choisis.filter((x) => x.id && x.ancien && x.ancien !== (cr && cr.id));
+      rappel.hidden = !deplaces.length;
+      rappel.textContent = deplaces.length ? pluriel(deplaces.length, "step") + (deplaces.length > 1 ? " changeront" : " changera") + " de créateur : "
+        + deplaces.map((x) => x.nom + " (aujourd'hui à " + ((App.createur(x.ancien) || {}).nom || "?") + ")").join(", ") + "." : "";
+      // Résultats de la recherche
+      resultats.replaceChildren();
+      const texte = rechercheStep.value.trim();
+      if (!texte) return;
+      const mots = sansAccents(texte).split(/\s+/).filter(Boolean);
+      const dejaLa = new Set(choisis.map((x) => x.id).filter(Boolean));
+      for (const s of communs().filter((s) => !dejaLa.has(s.id) && mots.every((m) => sansAccents([s.nom, s.autres_noms].join(" ")).includes(m)))
+        .sort((a, b) => a.nom.localeCompare(b.nom, "fr")).slice(0, 8)) {
+        const actuel = App.createur(s.createur_id);
+        resultats.append(el("button", { type: "button", class: "ligne", onclick: () => {
+          choisis.push({ id: s.id, nom: s.nom, ancien: s.createur_id });
+          rechercheStep.value = ""; dessinerSteps();
+        } }, lettre(s.etiquette), el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: "+ " + s.nom }),
+          el("span", { class: "ligne-sous", text: actuel ? "actuellement : " + actuel.nom : "Créateur inconnu" }))));
+      }
+      const existe = communs().some((s) => sansAccents(s.nom) === sansAccents(texte)) || choisis.some((x) => sansAccents(x.nom) === sansAccents(texte));
+      if (!existe) resultats.append(el("div", { class: "ligne-boutons" }, el("button", { type: "button", class: "bouton-secondaire", onclick: () => {
+        if (texte.length > 80) { message("80 caractères au plus pour le nom d'un step.", true); return; }
+        choisis.push({ id: null, nom: texte, ancien: null });
+        rechercheStep.value = ""; dessinerSteps();
+      } }, "+ Nouveau step « " + texte + " »")));
+    }
+    rechercheStep.addEventListener("input", dessinerSteps);
+    dessinerSteps();
+    const blocSteps = el("div", { class: "bloc bloc-steps-crees" }, titreSteps, zoneChoisis, rechercheStep, resultats, rappel,
+      el("p", { class: "aide", text: "Un nouveau step est créé avec son nom seulement : complète-le ensuite dans l'onglet Steps." }));
+
+    // Enregistre les steps du créateur (après le créateur lui-même, pour avoir son identifiant)
+    async function enregistrerSteps(idCreateur) {
+      const gardes = new Set(choisis.map((x) => x.id).filter(Boolean));
+      for (const id of departIds) if (!gardes.has(id)) {
+        const { error } = await App.client.from("steps").update({ createur_id: null }).eq("id", id);
+        if (error) throw error;
+      }
+      for (const x of choisis.filter((x) => x.id && !departIds.has(x.id))) {
+        const { error } = await App.client.from("steps").update({ createur_id: idCreateur }).eq("id", x.id);
+        if (error) throw error;
+      }
+      for (const x of choisis.filter((x) => !x.id)) {
+        const { error } = await App.client.from("steps").insert({ nom: x.nom, createur_id: idCreateur });
+        if (error) throw error;
+      }
+    }
+
     const enregistrer = el("button", { type: "submit", class: "bouton-principal" }, "Enregistrer");
 
     c.append(el("div", { class: "feuille-haut" }, App.boutonRetour("Annuler")),
@@ -369,6 +437,7 @@ function ouvrirFormulaireCreateur(id, typeDepart = "personne", retour = "Carte")
       el("label", {}, "Année de début (facultatif)", annee),
       el("label", {}, "Histoire", histoire),
       el("label", {}, "Liens", liens, el("span", { class: "aide", text: "Instagram, YouTube… un par ligne, commençant par https://" })),
+      blocSteps,
       cr ? null : el("p", { class: "petit", text: "La photo s'ajoute ensuite en touchant la silhouette dans la fiche." }),
       zoneErreur,
       el("div", { class: "ligne-boutons" }, enregistrer));
@@ -427,6 +496,13 @@ function ouvrirFormulaireCreateur(id, typeDepart = "personne", retour = "Carte")
           const { data, error } = await App.client.from("createurs").insert(valeurs).select("id").single();
           if (error) throw error;
           nouvelId = data.id;
+        }
+        try { await enregistrerSteps(nouvelId); }
+        catch (err) {   // le créateur est enregistré, mais pas tous ses steps : on le dit clairement
+          await App.chargerTout();
+          App.fermerFeuille(); App.rafraichir();
+          message("Créateur enregistré, mais pas tous ses steps : " + erreurLisible(err), true);
+          return;
         }
         await App.chargerTout();
         App.fermerFeuille();
