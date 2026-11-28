@@ -19,7 +19,7 @@ function sauverFiltresCreateurs() {
 const parNom = (a, b) => a.nom.localeCompare(b.nom, "fr");
 
 function stepsDe(createurId) {
-  return App.donnees.steps.filter((s) => s.createur_id === createurId).sort(parNom);
+  return App.donnees.steps.filter((s) => s.createur_id === createurId && !s.proprietaire).sort(parNom);   // sans les steps privés
 }
 
 // Membres d'un crew : fondateurs d'abord, anciens à la fin

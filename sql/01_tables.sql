@@ -120,7 +120,7 @@ create table if not exists public.steps (
   cree_le timestamptz not null default now(),
   modifie_le timestamptz not null default now()
 );
-create unique index if not exists steps_nom_unique on public.steps (lower(nom));
+-- Noms uniques : parmi les steps communs, et parmi les steps privés de chacune (index créés par le script 13)
 create index if not exists steps_createur on public.steps (createur_id);
 
 -- ---------- Lexique ----------
@@ -154,7 +154,7 @@ create table if not exists public.histoire_createurs (
   primary key (histoire_id, createur_id)
 );
 
--- ---------- Partie privée de chaque éditrice ----------
+-- ---------- Partie privée de chacune ----------
 create table if not exists public.perso_steps (
   personne uuid not null default auth.uid(),
   step_id bigint not null references public.steps (id) on delete cascade,
@@ -172,8 +172,7 @@ create table if not exists public.cours (
   prof_texte text check (length(prof_texte) <= 80),
   prof_createur_id bigint references public.createurs (id) on delete set null,
   salle text check (length(salle) <= 80),
-  lien_chore text check (lien_chore ~ '^https://\S+$'),
-  notes text check (length(notes) <= 3000),
+  lien_chore text check (lien_chore ~ '^https://\S+$'),   -- les notes sont dans notes_cours (script 13)
   cree_le timestamptz not null default now(),
   modifie_le timestamptz not null default now()
 );

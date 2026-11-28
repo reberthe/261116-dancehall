@@ -31,9 +31,9 @@ button { cursor: pointer; }
 a { color: var(--vert); }
 
 /* ---------- Connexion ---------- */
-#ecran-connexion, #ecran-sans-acces { position: relative; padding: calc(var(--haut) + 56px) 24px 24px; max-width: 480px; margin: 0 auto; }
-#ecran-connexion h1, #ecran-sans-acces h1 { font: 400 72px/1 var(--affiche); text-transform: uppercase; letter-spacing: 2px; margin: 0 0 28px; }
-#ecran-sans-acces h1 { font-size: 48px; }
+#ecran-connexion, #ecran-sans-acces, #ecran-appareils { position: relative; padding: calc(var(--haut) + 56px) 24px 24px; max-width: 480px; margin: 0 auto; }
+#ecran-connexion h1, #ecran-sans-acces h1, #ecran-appareils h1 { font: 400 72px/1 var(--affiche); text-transform: uppercase; letter-spacing: 2px; margin: 0 0 28px; }
+#ecran-sans-acces h1, #ecran-appareils h1 { font-size: 48px; }
 #form-connexion { display: flex; flex-direction: column; gap: 16px; }
 label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; color: var(--gris); }
 input[type=text], input[type=email], input[type=password], input[type=search], input[type=number], select, textarea {
@@ -454,3 +454,19 @@ body.avec-bandeau #contenu { padding-bottom: calc(var(--bas) + 200px); }
 /* Compte Instagram d'un créateur */
 .lien-instagram { align-self: flex-start; font-size: 15px; font-weight: 700; color: var(--vert); text-decoration: none; padding: 2px 0; }
 .lien-instagram:active { opacity: 0.6; }
+
+/* Profs et élèves (version 5a) */
+.titre-rubrique { font: 400 22px/1.1 var(--affiche); letter-spacing: 0.6px; text-transform: uppercase; margin: 4px 0 10px; }
+.repere-prive { height: 22px; padding: 0 8px; border-radius: 11px; background: var(--encre); color: #FFFFFF; font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.toi-seule { display: inline-flex; align-items: center; gap: 5px; }
+.puce.sombre { background: var(--encre); color: var(--blanc); }
+.puce.verte { background: var(--vert); color: var(--blanc); gap: 4px; }
+.puce.bouton-puce { border: none; font: inherit; font-size: 13px; font-weight: 600; min-height: 36px; }
+.ticket-haut { font-size: 11px; font-weight: 700; letter-spacing: 2px; color: var(--gris); text-transform: uppercase; }
+.ligne-eleve { min-height: 52px; cursor: pointer; }
+.ligne-eleve input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--encre); flex-shrink: 0; }
+.avatar-initiales { width: 38px; height: 38px; border-radius: 19px; background: var(--sable); font-weight: 700; font-size: 13px;
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.presences { display: flex; flex-direction: column; gap: 10px; }
+.aide svg { vertical-align: -1px; }

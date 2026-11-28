@@ -1,5 +1,6 @@
-// cours.js — onglet Cours (privé : chaque membre, copines comprises, ne voit que ses cours) : liste par mois, fiche, formulaire,
-// steps vus (choisis dans la base, ou créés à la volée par Emma et Jade), historique dans la fiche d'un step
+// cours.js — onglet Cours : liste par mois, fiche, formulaire.
+// Deux sortes de cours : « perso » (mon journal, pour moi seule) et « donné » (par une prof : élèves présentes, steps partagés,
+// créateurs abordés ; les présentes voient ses steps). Mes notes sur un cours sont toujours pour moi seule (table notes_cours).
 "use strict";
 
 let rechercheCours = "";
@@ -30,10 +31,25 @@ function stepsDuCours(coursId) {
     })
     .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 }
+const elevesDuCours = (coursId) => App.donnees.coursEleves.filter((ce) => ce.cours_id === coursId).map((ce) => ce.eleve);
+const createursDuCours = (coursId) => App.donnees.coursCreateurs.filter((cc) => cc.cours_id === coursId)
+  .map((cc) => App.createur(cc.createur_id)).filter(Boolean).sort(parNom);
+const notesDuCours = (coursId) => (App.donnees.notesCours.get(coursId) || {}).notes || "";
 
+// Un cours donné porte le prénom de la prof (rempli par la base) ; un cours perso, le prof tapé ou relié à une fiche
 function nomProf(c) {
+  if (c.type === "donne") return c.prof_texte || "";
   const cr = c.prof_createur_id ? App.createur(c.prof_createur_id) : null;
   return cr ? cr.nom : c.prof_texte || "";
+}
+const estDonne = (c) => c.type === "donne";
+const estAMoiCours = (c) => c.personne === App.uid;
+const coursModifiable = (c) => App.peutEcrirePrive() && (estAMoiCours(c) || (estDonne(c) && App.estAdmin()));
+// Ce qu'on écrit en haut du ticket et de la fiche
+function etiquetteCours(c) {
+  if (!estDonne(c)) return "Cours perso";
+  if (estAMoiCours(c)) return "Ton cours";
+  return "Cours de " + (c.prof_texte || "?");
 }
 
 // Créateur dont le nom est exactement celui tapé (sans accents ni majuscules)
@@ -46,15 +62,15 @@ function coursFiltres() {
   const mots = sansAccents(rechercheCours).split(/\s+/).filter(Boolean);
   return App.donnees.cours.filter((c) => {
     if (!mots.length) return true;
-    const texte = sansAccents([nomProf(c), c.prof_texte, c.salle, c.notes, ...stepsDuCours(c.id).map((x) => x.nom)].join(" "));
+    const texte = sansAccents([c.titre, nomProf(c), c.prof_texte, c.salle, notesDuCours(c.id), ...stepsDuCours(c.id).map((x) => x.nom)].join(" "));
     return mots.every((m) => texte.includes(m));
   }).sort((a, b) => b.jour.localeCompare(a.jour) || b.id - a.id);
 }
 
 // ---------- Liste ----------
 function dessinerCours(contenu) {
-  contenu.append(App.entete({ titre: "Cours", surtitre: "Mes sessions",
-    sous: el("span", { class: "sous-entete" }, icone(ICONES.cadenas, 13, 2.4), "Visibles par toi seule") },
+  const sous = App.estEleve() ? "Les cours où tu étais, et tes cours à toi" : App.estAdmin() ? "Tes cours, et les cours donnés par les profs" : "Tes cours donnés, et tes cours à toi";
+  contenu.append(App.entete({ titre: "Cours", surtitre: "Mes sessions", sous: el("span", { class: "sous-entete", text: sous }) },
     App.peutEcrirePrive() ? el("button", { type: "button", class: "bouton-rond", "aria-label": "Noter un cours", onclick: () => ouvrirFormulaireCours(null) }, icone(ICONES.plus, 22, 2.6)) : null));
 
   const champ = el("input", { type: "search", placeholder: "Un prof, une salle, un step…", "aria-label": "Rechercher un cours",
@@ -68,7 +84,12 @@ function dessinerCours(contenu) {
   function dessinerListe() {
     const cours = coursFiltres();
     liste.replaceChildren();
-    if (!App.donnees.cours.length) { liste.append(el("div", { class: "vide", text: App.peutEcrirePrive() ? "Pas encore de cours. Touche + pour noter ton premier cours." : "Pas encore de cours." })); return; }
+    if (!App.donnees.cours.length) {
+      liste.append(el("div", { class: "vide", text: App.estEleve()
+        ? "Pas encore de cours. Les cours où ta prof t'a cochée apparaissent ici tout seuls ; touche + pour noter un cours à toi."
+        : App.peutEcrirePrive() ? "Pas encore de cours. Touche + pour noter ton premier cours." : "Pas encore de cours." }));
+      return;
+    }
     if (!cours.length) { liste.append(el("div", { class: "vide", text: "Aucun cours ne correspond." })); return; }
     let moisCourant = null;
     for (const c of cours) {
@@ -84,21 +105,24 @@ function dessinerCours(contenu) {
 }
 
 // Un cours = un ticket : talon avec la date (bande vert-or-noir sur le bord, comme un bracelet de soirée),
-// puis le prof, la salle et les steps vus (3 au plus, puis « + 2 »)
+// puis le titre (ou le prof), la salle et les steps (3 au plus, puis « + 2 »)
 function ticketCours(c) {
   const date = versDate(c.jour);
   const vus = stepsDuCours(c.id);
   const montres = vus.slice(0, 3).map((x) => el("span", { class: "puce", text: x.nom }));
   if (vus.length > 3) montres.push(el("span", { class: "puce", text: "+ " + (vus.length - 3) }));
-  return el("button", { type: "button", class: "ticket", onclick: () => ouvrirFicheCours(c.id),
-    "aria-label": [jourLong(c.jour), nomProf(c), c.salle, pluriel(vus.length, "step")].filter(Boolean).join(", ") },
+  const titre = c.titre || nomProf(c) || "Cours du " + jourCourt(c.jour);
+  const haut = estDonne(c) ? etiquetteCours(c) : c.titre && nomProf(c) ? nomProf(c) : "";
+  return el("button", { type: "button", class: "ticket" + (estDonne(c) ? " donne" : ""), onclick: () => ouvrirFicheCours(c.id),
+    "aria-label": [jourLong(c.jour), haut, titre, c.salle, pluriel(vus.length, "step")].filter(Boolean).join(", ") },
     el("span", { class: "talon", "aria-hidden": "true" },
       el("span", { class: "talon-semaine", text: formatJourSemaine.format(date).replace(".", "") }),
       el("span", { class: "talon-jour", text: String(Number(c.jour.slice(8, 10))) }),
       el("span", { class: "talon-mois", text: formatMoisCourt.format(date).replace(".", "") })),
     el("span", { class: "trous", "aria-hidden": "true" }),
     el("span", { class: "ticket-corps", "aria-hidden": "true" },
-      el("span", { class: "ticket-prof", text: nomProf(c) || "Cours du " + jourCourt(c.jour) }),
+      haut ? el("span", { class: "ticket-haut", text: haut }) : null,
+      el("span", { class: "ticket-prof", text: titre }),
       c.salle ? el("span", { class: "ticket-salle", text: c.salle }) : null,
       montres.length ? el("span", { class: "puces petites" }, montres) : el("span", { class: "ticket-salle", text: "Pas de step noté" })));
 }
@@ -113,39 +137,165 @@ function ouvrirFicheCours(id, retour = "Cours") {
 function remplirFicheCours(c, id, retour) {
   c.replaceChildren();
   const cours = App.donnees.cours.find((x) => x.id === id);
-  if (!cours) { c.append(el("div", { class: "feuille-haut" }, App.boutonRetour(retour)), el("div", { class: "vide", text: "Ce cours n'existe plus." })); return; }
+  if (!cours) { c.append(el("div", { class: "feuille-haut" }, App.boutonRetour(retour)), el("div", { class: "vide", text: "Ce cours n'existe plus (ou tu n'y as plus accès)." })); return; }
+  const gere = coursModifiable(cours);
+  const suivi = estDonne(cours) && !estAMoiCours(cours) && elevesDuCours(cours.id).includes(App.uid);
 
   c.append(el("div", { class: "feuille-haut" }, App.boutonRetour(retour),
-    App.peutEcrirePrive() ? el("button", { type: "button", class: "bouton-principal", onclick: () => ouvrirFormulaireCours(cours.id) }, "Modifier") : null));
+    gere ? el("button", { type: "button", class: "bouton-principal", onclick: () => ouvrirFormulaireCours(cours.id) }, "Modifier") : null));
+  c.append(el("div", { class: "puces" },
+    el("span", { class: "puce" + (estDonne(cours) ? " sombre" : ""), text: etiquetteCours(cours) }),
+    suivi ? el("span", { class: "puce verte" }, icone("M5 12l5 5 9-10", 12, 3), "Tu étais là") : null));
   c.append(el("h1", { text: jourLong(cours.jour) }));
+  if (cours.titre) c.append(el("p", { class: "sous-titre", text: cours.titre }));
   if (cours.salle) c.append(el("p", { class: "sous-titre", text: cours.salle }));
 
-  const prof = cours.prof_createur_id ? App.createur(cours.prof_createur_id) : null;
+  // Prof d'un cours perso : relié à une fiche, ou tapé à la main
+  const prof = !estDonne(cours) && cours.prof_createur_id ? App.createur(cours.prof_createur_id) : null;
   if (prof) {
     c.append(el("button", { type: "button", class: "carte-createur", onclick: () => ouvrirFicheCreateur(prof.id, "Cours") },
       avatar(prof),
       el("span", { class: "ligne-texte" }, el("span", { class: "petit", text: "Prof" }), el("span", { class: "ligne-titre", text: prof.nom })),
       icone(ICONES.chevron, 18, 2.4)));
-  } else if (cours.prof_texte) {
+  } else if (!estDonne(cours) && cours.prof_texte) {
     c.append(el("div", { class: "bloc" }, el("h2", { text: "Prof" }), el("p", { text: cours.prof_texte })));
   }
 
-  if (cours.lien_chore && LIEN_VALIDE.test(cours.lien_chore)) {
-    let hote = cours.lien_chore;
-    try { hote = new URL(cours.lien_chore).hostname.replace(/^www\./, ""); } catch (e) { /* on garde le lien entier */ }
-    c.append(el("a", { class: "lien-video", href: cours.lien_chore, target: "_blank", rel: "noopener noreferrer" },
-      icone(ICONES.lien, 18, 2), "Choré · " + hote));
+  // Présences : seulement pour la prof du cours (et Emma)
+  if (estDonne(cours) && gere) {
+    const eleves = elevesDuCours(cours.id);
+    c.append(el("div", { class: "bloc" },
+      el("div", { class: "prive-tete" }, el("h2", { text: "Élèves présentes · " + eleves.length }),
+        el("button", { type: "button", class: "lien-fermer", onclick: () => ouvrirPresences(cours.id) }, "Modifier")),
+      eleves.length
+        ? el("div", { class: "puces" }, eleves.map((id) => el("span", { class: "puce", text: App.prenomMembre(id) || "?" })))
+        : el("p", { class: "petit", text: "Personne de cochée pour l'instant." }),
+      el("p", { class: "aide" }, icone(ICONES.cadenas, 12, 2.4), " Les présentes voient les steps et les créateurs de ce cours. Retirer une élève lui retire l'accès.")));
   }
 
   const vus = stepsDuCours(cours.id);
-  c.append(el("h2", { class: "titre-section", text: "Steps vus · " + vus.length }));
+  const titreSteps = !estDonne(cours) ? "Steps vus" : gere ? "Steps partagés" : "Steps du cours";
+  c.append(el("h2", { class: "titre-section", text: titreSteps + " · " + vus.length }));
   c.append(el("div", { class: "liste" }, vus.length
     ? vus.map((v) => v.step ? ligneStep(v.step)
       : el("div", { class: "ligne supprime" }, lettre(null), el("span", { class: "ligne-texte" },
           el("span", { class: "ligne-titre", text: v.nom }), el("span", { class: "ligne-sous", text: "Step supprimé de la base" }))))
     : el("div", { class: "vide", text: "Aucun step noté." })));
 
-  if (cours.notes) c.append(el("div", { class: "bloc" }, el("h2", { text: "Notes" }), el("p", { text: cours.notes })));
+  // Créateurs abordés (cours donné)
+  const abordes = estDonne(cours) ? createursDuCours(cours.id) : [];
+  if (abordes.length) {
+    c.append(el("h2", { class: "titre-section", text: "Créateurs abordés" }),
+      el("div", { class: "puces" }, abordes.map((cr) => el("button", { type: "button", class: "puce bouton-puce",
+        onclick: () => ouvrirFicheCreateur(cr.id, "Cours") }, cr.nom))));
+  }
+
+  if (cours.lien_chore && LIEN_VALIDE.test(cours.lien_chore)) {
+    let hote = cours.lien_chore;
+    try { hote = new URL(cours.lien_chore).hostname.replace(/^www\./, ""); } catch (e) { /* on garde le lien entier */ }
+    c.append(el("a", { class: "lien-video", href: cours.lien_chore, target: "_blank", rel: "noopener noreferrer" },
+      icone(ICONES.lien, 18, 2), "Voir la choré · " + hote));
+  }
+
+  c.append(blocNotesCours(cours.id));
+}
+
+// Mes notes sur un cours : pour moi seule (la prof ne voit pas celles des élèves, les élèves ne voient pas celles de la prof)
+function blocNotesCours(coursId) {
+  const bloc = el("div", { class: "bloc prive" });
+  bloc.append(el("div", { class: "prive-tete" }, el("h2", { class: "titre-biblio", text: "Mes notes" }),
+    el("span", { class: "petit toi-seule" }, icone(ICONES.cadenas, 13, 2.4), "Toi seule")));
+  const champ = el("textarea", { "aria-label": "Mes notes sur ce cours", maxlength: "3000", placeholder: "Ce que je veux retenir de ce cours…" });
+  champ.value = notesDuCours(coursId);
+  bloc.append(champ);
+  if (App.peutEcrirePrive()) {
+    const bouton = el("button", { type: "button", class: "bouton-secondaire", onclick: async () => {
+      bouton.disabled = true;
+      if (await sauverNotesCours(coursId, champ.value)) message("Notes enregistrées");
+      bouton.disabled = false;
+    } }, "Enregistrer mes notes");
+    bloc.append(el("div", { class: "ligne-boutons" }, bouton));
+  } else champ.readOnly = true;
+  return bloc;
+}
+
+async function sauverNotesCours(coursId, texte) {
+  const notes = texte.trim();
+  const existe = App.donnees.notesCours.has(coursId);
+  try {
+    let r;
+    if (!notes) r = existe ? await App.client.from("notes_cours").delete().eq("cours_id", coursId) : { error: null };
+    else if (existe) r = await App.client.from("notes_cours").update({ notes }).eq("cours_id", coursId).select("cours_id, notes, modifie_le");
+    else r = await App.client.from("notes_cours").insert({ cours_id: coursId, notes }).select("cours_id, notes, modifie_le");
+    if (r.error) throw r.error;
+    if (notes) App.donnees.notesCours.set(coursId, r.data[0]); else App.donnees.notesCours.delete(coursId);
+    App.sauverCopie();
+    return true;
+  } catch (e) {
+    message(erreurLisible(e), true);
+    return false;
+  }
+}
+
+// ---------- Présences (tiroir) : cocher les élèves présentes ----------
+// Les élèves cochées voient tout de suite les steps et les créateurs du cours
+function choixEleves(cochees) {
+  const zone = el("div", { class: "presences" });
+  const recherche = el("input", { type: "search", placeholder: "Chercher une élève", "aria-label": "Chercher une élève", autocomplete: "off" });
+  const liste = el("div", { class: "bloc-lignes" });
+  const eleves = App.donnees.membresListe.filter((m) => m.role === "eleve" || cochees.has(m.id));
+  function dessiner() {
+    const mots = sansAccents(recherche.value).split(/\s+/).filter(Boolean);
+    liste.replaceChildren();
+    for (const m of eleves.filter((x) => mots.every((mot) => sansAccents(x.prenom).includes(mot)))) {
+      const caseEleve = el("input", { type: "checkbox", checked: cochees.has(m.id), "aria-label": m.prenom });
+      caseEleve.addEventListener("change", () => { if (caseEleve.checked) cochees.add(m.id); else cochees.delete(m.id); compte.textContent = pluriel(cochees.size, "présente"); });
+      liste.append(el("label", { class: "ligne ligne-eleve" }, el("span", { class: "avatar-initiales", "aria-hidden": "true", text: m.prenom.slice(0, 2).toUpperCase() }),
+        el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: m.prenom })), caseEleve));
+    }
+    if (!liste.childNodes.length) liste.append(el("p", { class: "petit", text: eleves.length ? "Personne ne s'appelle comme ça." : "Pas encore d'élève inscrite (Emma crée les comptes)." }));
+  }
+  const compte = el("span", { class: "petit", text: pluriel(cochees.size, "présente") });
+  recherche.addEventListener("input", dessiner);
+  dessiner();
+  zone.append(el("label", { class: "champ-recherche" }, icone(ICONES.loupe, 18), recherche), liste, compte);
+  return zone;
+}
+
+async function enregistrerPresences(coursId, cochees) {
+  const avant = new Set(elevesDuCours(coursId));
+  for (const id of avant) if (!cochees.has(id)) {
+    const { error } = await App.client.from("cours_eleves").delete().eq("cours_id", coursId).eq("eleve", id);
+    if (error) throw error;
+  }
+  const nouvelles = [...cochees].filter((id) => !avant.has(id)).map((id) => ({ cours_id: coursId, eleve: id }));
+  if (nouvelles.length) {
+    const { error } = await App.client.from("cours_eleves").insert(nouvelles);
+    if (error) throw error;
+  }
+}
+
+function ouvrirPresences(coursId) {
+  const cochees = new Set(elevesDuCours(coursId));
+  App.ouvrirTiroir((c) => {
+    const valider = el("button", { type: "button", class: "bouton-principal", onclick: async () => {
+      valider.disabled = true;
+      try {
+        await enregistrerPresences(coursId, cochees);
+        await App.chargerTout();
+        App.fermerFeuille();
+        message("Présences enregistrées");
+        App.rafraichir();
+      } catch (e) { message(erreurLisible(e), true); valider.disabled = false; }
+    } }, "Valider");
+    c.append(
+      el("span", { class: "tiroir-poignee", "aria-hidden": "true" }),
+      el("div", { class: "tiroir-titre" }, el("h1", { text: "Qui était là ?" }),
+        el("button", { type: "button", class: "lien-fermer", onclick: App.fermerFeuille }, "Fermer")),
+      choixEleves(cochees),
+      el("p", { class: "aide" }, icone(ICONES.cadenas, 12, 2.4), " Seules les profs et Emma voient la liste des élèves."),
+      el("div", { class: "ligne-boutons" }, valider));
+  });
 }
 
 // ---------- Formulaire (nouveau cours ou modification) ----------
@@ -153,14 +303,17 @@ function ouvrirFormulaireCours(id) {
   const cours = id ? App.donnees.cours.find((x) => x.id === id) : null;
   if (id && !cours) { message("Ce cours n'existe plus.", true); return; }
   const dateOuverture = cours ? cours.modifie_le : null;
+  // Emma et les profs choisissent : cours donné (par défaut) ou cours perso ; une élève note seulement des cours perso
+  let type = cours ? cours.type : App.estEditrice() ? "donne" : "perso";
 
   App.ouvrirFeuille((c) => {
     const f = el("form", { class: "formulaire", novalidate: true });
     const zoneErreur = el("p", { class: "erreur", role: "alert" });
 
     const jour = el("input", { type: "date", required: true, value: cours ? cours.jour : aujourdhui() });
+    const titre = el("input", { type: "text", maxlength: "80", value: cours ? cours.titre || "" : "", placeholder: "Ex. Waistline & old school" });
     const prof = el("input", { type: "text", maxlength: "80", list: "liste-createurs", autocomplete: "off",
-      value: cours ? nomProf(cours) : "", placeholder: "Nom du prof" });
+      value: cours && cours.type === "perso" ? nomProf(cours) : "", placeholder: "Nom du prof" });
     const listeCreateurs = el("datalist", { id: "liste-createurs" },
       ...[...App.donnees.createurs].sort(parNom).map((x) => el("option", { value: x.nom })));
     const aideProf = el("span", { class: "aide" });
@@ -173,13 +326,15 @@ function ouvrirFormulaireCours(id) {
     const salle = el("input", { type: "text", maxlength: "80", value: cours ? cours.salle || "" : "", placeholder: "Nom de la salle" });
     const lien = el("input", { type: "url", inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: "false",
       value: cours ? cours.lien_chore || "" : "", placeholder: "https://…" });
-    const notes = el("textarea", { maxlength: "3000" }); notes.value = cours ? cours.notes || "" : "";
+    const notes = el("textarea", { maxlength: "3000" }); notes.value = cours ? notesDuCours(cours.id) : "";
 
-    // Steps vus : { csId (ligne déjà enregistrée), stepId (vide si supprimé de la base), nom }
+    // Steps : { csId (ligne déjà enregistrée), stepId (vide si supprimé de la base), nom }
     const choisis = cours ? stepsDuCours(cours.id).map((v) => ({ csId: v.id, stepId: v.step_id, nom: v.nom })) : [];
     const zoneChoisis = el("div", { class: "puces" });
     const rechercheStep = el("input", { type: "search", placeholder: "Chercher un step à ajouter…", "aria-label": "Chercher un step", autocomplete: "off" });
     const resultats = el("div", { class: "liste" });
+    // Un cours donné ne partage que des steps communs (jamais un step privé)
+    const proposables = () => App.donnees.steps.filter((s) => type === "donne" ? !s.proprietaire : !s.proprietaire || App.estAMoi(s));
 
     function dessinerChoisis() {
       zoneChoisis.replaceChildren(...choisis.map((x, i) =>
@@ -194,7 +349,7 @@ function ouvrirFormulaireCours(id) {
       if (!texte) return;
       const mots = sansAccents(texte).split(/\s+/).filter(Boolean);
       const dejaLa = new Set(choisis.map((x) => x.stepId).filter(Boolean));
-      const trouves = App.donnees.steps
+      const trouves = proposables()
         .filter((s) => !dejaLa.has(s.id) && mots.every((m) => sansAccents([s.nom, s.autres_noms].join(" ")).includes(m)))
         .sort((a, b) => a.nom.localeCompare(b.nom, "fr")).slice(0, 8);
       for (const s of trouves) {
@@ -205,18 +360,17 @@ function ouvrirFormulaireCours(id) {
         } }, lettre(s.etiquette), el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: "+ " + s.nom }),
           el("span", { class: "ligne-sous", text: sousTitreStep(s) }))));
       }
-      // Step absent de la base : Emma et Jade le créent tout de suite (nom seulement), à compléter dans l'onglet Steps ;
-      // une copine ne peut pas écrire dans la base commune
-      const absent = !App.donnees.steps.some((s) => sansAccents(s.nom) === sansAccents(texte));
-      if (absent && !App.peutEcrire()) {
-        resultats.append(el("p", { class: "aide", text: "Pas dans la base : demande à Emma ou Jade de l'ajouter, puis note-le ici." }));
-      }
-      if (absent && App.peutEcrire()) {
-        const creer = el("button", { type: "button", class: "bouton-secondaire" }, "+ Nouveau step « " + texte + " »");
+      // Step absent : Emma et les profs le créent dans la base commune (nom seulement, à compléter dans l'onglet Steps) ;
+      // une élève le crée comme step à elle (privé)
+      const absent = !proposables().some((s) => sansAccents(s.nom) === sansAccents(texte));
+      const commun = App.peutEcrire();
+      if (absent && (commun || App.peutEcrirePrive())) {
+        const creer = el("button", { type: "button", class: "bouton-secondaire" }, (commun ? "+ Nouveau step « " : "+ Nouveau step à moi « ") + texte + " »");
         creer.addEventListener("click", async () => {
           if (texte.length > 80) { message("80 caractères au plus pour le nom d'un step.", true); return; }
           creer.disabled = true;
-          const { data, error } = await App.client.from("steps").insert({ nom: texte }).select("id, nom").single();
+          const valeurs = commun ? { nom: texte } : { nom: texte, proprietaire: App.uid };
+          const { data, error } = await App.client.from("steps").insert(valeurs).select("id, nom").single();
           if (error) { message(erreurLisible(error), true); creer.disabled = false; return; }
           await App.chargerTout();
           choisis.push({ csId: null, stepId: data.id, nom: data.nom });
@@ -230,18 +384,63 @@ function ouvrirFormulaireCours(id) {
     rechercheStep.addEventListener("input", dessinerResultats);
     dessinerChoisis();
 
+    // Créateurs abordés (cours donné)
+    const abordes = new Set(cours ? createursDuCours(cours.id).map((cr) => cr.id) : []);
+    const zoneAbordes = el("div", { class: "puces" });
+    const rechercheCreateur = el("input", { type: "search", placeholder: "Chercher un créateur…", "aria-label": "Chercher un créateur abordé", autocomplete: "off" });
+    const resultatsCreateurs = el("div", { class: "liste" });
+    function dessinerAbordes() {
+      zoneAbordes.replaceChildren(...[...abordes].map((idc) => App.createur(idc)).filter(Boolean).sort(parNom).map((cr) =>
+        el("span", { class: "puce choisie" }, cr.nom, el("button", { type: "button", class: "retirer", "aria-label": "Retirer " + cr.nom,
+          onclick: () => { abordes.delete(cr.id); dessinerAbordes(); } }, "✕"))));
+      if (!abordes.size) zoneAbordes.append(el("span", { class: "petit", text: "Aucun pour l'instant." }));
+      resultatsCreateurs.replaceChildren();
+      const mots = sansAccents(rechercheCreateur.value).split(/\s+/).filter(Boolean);
+      if (!mots.length) return;
+      for (const cr of App.donnees.createurs.filter((x) => !abordes.has(x.id) && mots.every((m) => sansAccents([x.nom, x.autres_noms].join(" ")).includes(m))).sort(parNom).slice(0, 6)) {
+        resultatsCreateurs.append(el("button", { type: "button", class: "ligne", onclick: () => { abordes.add(cr.id); rechercheCreateur.value = ""; dessinerAbordes(); } },
+          avatar(cr, { petit: true }), el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: "+ " + cr.nom }))));
+      }
+    }
+    rechercheCreateur.addEventListener("input", dessinerAbordes);
+    dessinerAbordes();
+
+    // Élèves présentes (cours donné)
+    const cochees = new Set(cours ? elevesDuCours(cours.id) : []);
+
+    // Type de cours (seulement pour un nouveau cours d'Emma ou d'une prof) ; il redessine les champs
+    const segType = el("div", { class: "segments deux", role: "group", "aria-label": "Sorte de cours" });
+    const zoneChamps = el("div", { class: "formulaire" });
+    function dessinerChamps() {
+      segType.replaceChildren(...[["donne", "Cours donné"], ["perso", "Cours perso"]].map(([cle, n]) =>
+        el("button", { type: "button", "aria-pressed": type === cle ? "true" : "false", onclick: () => {
+          type = cle;
+          if (type === "donne") for (let i = choisis.length - 1; i >= 0; i--) { const st = App.donnees.steps.find((x) => x.id === choisis[i].stepId); if (st && st.proprietaire) choisis.splice(i, 1); }
+          dessinerChoisis(); dessinerChamps();
+        } }, n)));
+      zoneChamps.replaceChildren(...[
+        el("label", {}, "Date *", jour),
+        el("label", {}, "Titre (facultatif)", titre),
+        type === "perso" ? el("label", {}, "Prof", prof, listeCreateurs, aideProf) : null,
+        el("label", {}, "Salle", salle),
+        el("div", { class: "bloc" }, el("h2", { text: type === "donne" ? "Steps partagés" : "Steps vus" }), zoneChoisis, rechercheStep, resultats),
+        type === "donne" ? el("div", { class: "bloc" }, el("h2", { text: "Créateurs abordés" }), zoneAbordes, rechercheCreateur, resultatsCreateurs) : null,
+        type === "donne" ? el("div", { class: "bloc" }, el("h2", { text: "Élèves présentes" }), choixEleves(cochees),
+          el("p", { class: "aide", text: "Les présentes voient les steps, les créateurs abordés et le lien de la choré." })) : null,
+        el("label", {}, "Lien de la choré", lien, type === "donne" ? el("span", { class: "aide", text: "Visible par les élèves présentes." }) : null),
+        el("label", {}, "Mes notes (toi seule)", notes),
+      ].filter(Boolean));
+    }
+    dessinerChamps();
+
     const enregistrer = el("button", { type: "submit", class: "bouton-principal" }, "Enregistrer");
     c.append(el("div", { class: "feuille-haut" }, App.boutonRetour("Annuler")),
       el("h1", { text: cours ? "Modifier le cours" : "Nouveau cours" }), f);
-    f.append(
-      el("label", {}, "Date *", jour),
-      el("label", {}, "Prof", prof, listeCreateurs, aideProf),
-      el("label", {}, "Salle", salle),
-      el("div", { class: "bloc" }, el("h2", { text: "Steps vus" }), zoneChoisis, rechercheStep, resultats),
-      el("label", {}, "Lien de la choré", lien),
-      el("label", {}, "Notes", notes),
+    f.append(...[
+      !cours && App.estEditrice() ? segType : null,
+      zoneChamps,
       zoneErreur,
-      el("div", { class: "ligne-boutons" }, enregistrer));
+      el("div", { class: "ligne-boutons" }, enregistrer)].filter(Boolean));
     if (cours) f.append(boutonSupprimerCours(cours));
 
     f.addEventListener("submit", async (e) => {
@@ -250,15 +449,12 @@ function ouvrirFormulaireCours(id) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(jour.value)) { zoneErreur.textContent = "La date est obligatoire."; return; }
       const valeurLien = lien.value.trim();
       if (valeurLien && !LIEN_VALIDE.test(valeurLien)) { zoneErreur.textContent = "Le lien doit commencer par https://"; return; }
-      const cr = createurParNom(prof.value);
-      const valeurs = {
-        jour: jour.value,
-        prof_texte: prof.value.trim() || null,     // gardé même si relié : utile si la fiche du créateur disparaît
-        prof_createur_id: cr ? cr.id : null,
-        salle: salle.value.trim() || null,
-        lien_chore: valeurLien || null,
-        notes: notes.value.trim() || null,
-      };
+      const valeurs = { jour: jour.value, titre: titre.value.trim() || null, salle: salle.value.trim() || null, lien_chore: valeurLien || null };
+      if (type === "perso") {
+        const cr = createurParNom(prof.value);
+        valeurs.prof_texte = prof.value.trim() || null;     // gardé même si relié : utile si la fiche du créateur disparaît
+        valeurs.prof_createur_id = cr ? cr.id : null;
+      }
 
       enregistrer.disabled = true;
       try {
@@ -272,11 +468,11 @@ function ouvrirFormulaireCours(id) {
             return;
           }
         } else {
-          const { data, error } = await App.client.from("cours").insert(valeurs).select("id").single();
+          const { data, error } = await App.client.from("cours").insert({ ...valeurs, type }).select("id").single();
           if (error) throw error;
           coursId = data.id;
         }
-        // Steps vus : on retire les lignes enlevées, on ajoute les nouvelles
+        // Steps : on retire les lignes enlevées, on ajoute les nouvelles
         const gardes = new Set(choisis.map((x) => x.csId).filter(Boolean));
         for (const cs of App.donnees.coursSteps.filter((x) => x.cours_id === coursId && !gardes.has(x.id))) {
           const { error } = await App.client.from("cours_steps").delete().eq("id", cs.id);
@@ -286,6 +482,20 @@ function ouvrirFormulaireCours(id) {
         if (nouveaux.length) {
           const { error } = await App.client.from("cours_steps").insert(nouveaux);
           if (error) throw error;
+        }
+        if (type === "donne") {
+          // Créateurs abordés
+          const avant = new Set(App.donnees.coursCreateurs.filter((cc) => cc.cours_id === coursId).map((cc) => cc.createur_id));
+          for (const idc of avant) if (!abordes.has(idc)) {
+            const { error } = await App.client.from("cours_createurs").delete().eq("cours_id", coursId).eq("createur_id", idc);
+            if (error) throw error;
+          }
+          const ajouts = [...abordes].filter((idc) => !avant.has(idc)).map((idc) => ({ cours_id: coursId, createur_id: idc }));
+          if (ajouts.length) { const { error } = await App.client.from("cours_createurs").insert(ajouts); if (error) throw error; }
+          await enregistrerPresences(coursId, cochees);
+        }
+        if (notes.value.trim() !== notesDuCours(coursId)) {
+          if (!(await sauverNotesCours(coursId, notes.value))) throw new Error("Notes non enregistrées");
         }
         await App.chargerTout();
         App.fermerFeuille();
@@ -300,12 +510,17 @@ function ouvrirFormulaireCours(id) {
   });
 }
 
-// Suppression en deux appuis (chacune ses propres cours)
+// Suppression en deux appuis (chacune ses propres cours ; Emma aussi les cours donnés des profs)
 function boutonSupprimerCours(cours) {
   let confirme = false;
   const bouton = el("button", { type: "button", class: "bouton-danger" }, "Supprimer ce cours");
   bouton.addEventListener("click", async () => {
-    if (!confirme) { confirme = true; bouton.textContent = "Confirmer la suppression"; bouton.classList.add("confirmer"); return; }
+    if (!confirme) {
+      confirme = true;
+      bouton.textContent = estDonne(cours) ? "Confirmer (les élèves n'y auront plus accès)" : "Confirmer la suppression";
+      bouton.classList.add("confirmer");
+      return;
+    }
     bouton.disabled = true;
     const { data, error } = await App.client.from("cours").delete().eq("id", cours.id).select("id");
     if (error || !data.length) { message(error ? erreurLisible(error) : "Suppression refusée.", true); bouton.disabled = false; return; }
@@ -316,4 +531,3 @@ function boutonSupprimerCours(cours) {
   });
   return el("div", { class: "ligne-boutons" }, bouton);
 }
-

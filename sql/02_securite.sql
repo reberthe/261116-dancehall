@@ -1,31 +1,42 @@
 -- 02_securite.sql
 -- Rôles, règles d'accès (RLS) et droits. À lancer après 01_tables.sql. Rejouable sans erreur.
 --
--- 3 rôles :
---   admin    = Emma  : lit, ajoute, modifie, supprime tout
---   editrice = Jade  : lit, ajoute, modifie ; ne supprime aucune fiche (mais peut retirer un lien)
---   lectrice = les copines : lecture seule, sans partie privée ni « modifié par »
+-- 3 rôles (depuis le script 13) :
+--   admin = Emma   : lit, ajoute, modifie, supprime tout
+--   prof           : lit, ajoute, modifie ; ne supprime aucune fiche (mais peut retirer un lien)
+--   eleve          : voit seulement ce que ses cours lui ouvrent (règles du script 13), plus Lexique, Histoire et lieux
+-- « Éditrice » dans les règles = admin ou prof.
 -- Un compte qui n'est pas dans prive.membres ne voit rien. Un visiteur non connecté non plus.
+-- ⚠️ Après avoir relancé ce script, relancer 06, 07, 08, 11, 13 puis 14 : il remet des droits de départ.
+-- Ce script ne donne jamais plus que le 13 : relancé seul, les élèves voient moins, jamais plus.
 
 -- ---------- Membres ----------
 create table if not exists prive.membres (
   id uuid primary key references auth.users (id) on delete cascade,
-  role text not null check (role in ('admin', 'editrice', 'lectrice')),
+  role text not null constraint membres_role_check check (role in ('admin', 'prof', 'eleve')),
   prenom text not null check (length(trim(prenom)) between 1 and 40)
 );
 
 -- Rôle de la personne connectée (null si elle n'est pas membre)
-create or replace function prive.role_actuel()
-returns text language sql stable security definer set search_path = '' as $$
-  select role from prive.membres where id = auth.uid();
-$$;
+-- Version de départ, créée seulement si elle n'existe pas encore :
+-- le script 14 la remplace par une version qui exige un appareil enregistré, et relancer 02 ne doit pas l'effacer.
+do $depart$
+begin
+  if not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                 where n.nspname = 'prive' and p.proname = 'role_actuel') then
+    execute $f$create function prive.role_actuel()
+      returns text language sql stable security definer set search_path = '' as $c$
+        select role from prive.membres where id = auth.uid();
+      $c$$f$;
+  end if;
+end $depart$;
 create or replace function prive.est_membre()
 returns boolean language sql stable set search_path = '' as $$
   select prive.role_actuel() is not null;
 $$;
 create or replace function prive.est_editrice()
 returns boolean language sql stable set search_path = '' as $$
-  select coalesce(prive.role_actuel() in ('admin', 'editrice'), false);
+  select coalesce(prive.role_actuel() in ('admin', 'prof'), false);
 $$;
 create or replace function prive.est_admin()
 returns boolean language sql stable set search_path = '' as $$
@@ -65,7 +76,8 @@ begin
     delete from public.modifications where table_nom = tg_table_name and fiche_id = old.id;
     return old;
   end if;
-  if auth.uid() is not null then
+  -- jamais pour un step privé (sinon les profs sauraient qu'il existe)
+  if auth.uid() is not null and (to_jsonb(new) ->> 'proprietaire') is null then
     insert into public.modifications (table_nom, fiche_id, modifie_par, prenom, modifie_le)
     values (tg_table_name, new.id, auth.uid(), (select prenom from prive.membres where id = auth.uid()), now())
     on conflict (table_nom, fiche_id) do update
@@ -127,13 +139,19 @@ alter table public.cours_steps enable row level security;
 alter table public.modifications enable row level security;
 alter table prive.membres enable row level security;   -- aucune règle : personne n'y accède par l'API
 
--- Fiches communes : tout membre lit ; Emma et Jade ajoutent et modifient ; seule Emma supprime
+-- Fiches communes : Emma et les profs ajoutent et modifient ; seule Emma supprime.
+-- Lecture : tout membre pour les lieux, le lexique et l'histoire ; Emma et les profs pour les créateurs
+-- (les élèves : ce que leurs cours leur ouvrent, script 13). Les steps : toutes leurs règles sont dans le script 13.
 do $$
 declare t text;
 begin
-  foreach t in array array['lieux', 'createurs', 'steps', 'lexique', 'histoire'] loop
+  foreach t in array array['lieux', 'createurs', 'lexique', 'histoire'] loop
     execute format('drop policy if exists "lecture" on public.%I', t);
-    execute format('create policy "lecture" on public.%I for select to authenticated using ((select prive.est_membre()))', t);
+    if t = 'createurs' then
+      execute format('create policy "lecture" on public.%I for select to authenticated using ((select prive.est_editrice()))', t);
+    else
+      execute format('create policy "lecture" on public.%I for select to authenticated using ((select prive.est_membre()))', t);
+    end if;
     execute format('drop policy if exists "ajout" on public.%I', t);
     execute format('create policy "ajout" on public.%I for insert to authenticated with check ((select prive.est_editrice()))', t);
     execute format('drop policy if exists "modification" on public.%I', t);
@@ -143,13 +161,14 @@ begin
   end loop;
 end $$;
 
--- Liens (membres d'un crew, créateurs d'une fiche d'histoire) : Jade peut aussi les retirer
+-- Liens (membres d'un crew, créateurs d'une fiche d'histoire) : les profs peuvent aussi les retirer.
+-- Lecture : Emma et les profs (les élèves : script 13)
 do $$
 declare t text;
 begin
   foreach t in array array['membres_crew', 'histoire_createurs'] loop
     execute format('drop policy if exists "lecture" on public.%I', t);
-    execute format('create policy "lecture" on public.%I for select to authenticated using ((select prive.est_membre()))', t);
+    execute format('create policy "lecture" on public.%I for select to authenticated using ((select prive.est_editrice()))', t);
     execute format('drop policy if exists "ajout" on public.%I', t);
     execute format('create policy "ajout" on public.%I for insert to authenticated with check ((select prive.est_editrice()))', t);
     execute format('drop policy if exists "modification" on public.%I', t);
@@ -159,22 +178,9 @@ begin
   end loop;
 end $$;
 
--- Partie privée : chaque membre (copines comprises depuis le script 11) ne voit et n'écrit que ses propres lignes
-do $$
-declare t text;
-begin
-  foreach t in array array['perso_steps', 'cours'] loop
-    execute format('drop policy if exists "a moi" on public.%I', t);
-    execute format('create policy "a moi" on public.%I for all to authenticated using ((select prive.est_membre()) and personne = (select auth.uid())) with check ((select prive.est_membre()) and personne = (select auth.uid()))', t);
-  end loop;
-end $$;
+-- Partie privée (perso_steps, cours, cours_steps…) : toutes les règles sont dans le script 13.
 
-drop policy if exists "a moi" on public.cours_steps;
-create policy "a moi" on public.cours_steps for all to authenticated
-  using ((select prive.est_membre()) and exists (select 1 from public.cours c where c.id = cours_id and c.personne = (select auth.uid())))
-  with check ((select prive.est_membre()) and exists (select 1 from public.cours c where c.id = cours_id and c.personne = (select auth.uid())));
-
--- « Modifié par » : lecture pour Emma et Jade seulement, écriture par la base seulement
+-- « Modifié par » : lecture pour Emma et les profs seulement, écriture par la base seulement
 drop policy if exists "lecture editrices" on public.modifications;
 create policy "lecture editrices" on public.modifications for select to authenticated using ((select prive.est_editrice()));
 
@@ -203,8 +209,8 @@ grant insert (terme, definition, exemple, lien), update (terme, definition, exem
 grant insert (titre, epoques, texte, liens), update (titre, epoques, texte, liens) on public.histoire to authenticated;
 grant insert (histoire_id, createur_id) on public.histoire_createurs to authenticated;
 grant insert (step_id, niveau, a_travailler, notes), update (niveau, a_travailler, notes) on public.perso_steps to authenticated;
-grant insert (jour, prof_texte, prof_createur_id, salle, lien_chore, notes),
-      update (jour, prof_texte, prof_createur_id, salle, lien_chore, notes) on public.cours to authenticated;
+grant insert (jour, prof_texte, prof_createur_id, salle, lien_chore),
+      update (jour, prof_texte, prof_createur_id, salle, lien_chore) on public.cours to authenticated;   -- complété par le script 13
 grant insert (cours_id, step_id) on public.cours_steps to authenticated;
 
 -- Suppression (la RLS décide qui) : jamais sur « modifications »

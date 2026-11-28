@@ -1,235 +1,314 @@
 -- 04_test_securite.sql
--- Test des règles d'accès, en se faisant passer pour chaque compte. À lancer dans Supabase → SQL Editor,
--- après donnees/01_membres.sql (et après 11_espace_prive.sql). Rejouable : les lignes de test (« __test__ ») sont supprimées à la fin.
--- Résultat attendu : toutes les lignes avec ok = true.
--- Les photos (dossier « photos ») seront testées depuis l'iPhone à l'étape 3.
+-- Test des règles d'accès (version profs et élèves, script 13), en se faisant passer pour chaque compte.
+-- À lancer dans Supabase → SQL Editor, après 13_profs_eleves.sql, 14_appareils.sql et donnees/01_membres.sql.
+-- Il faut : 1 admin, 2 profs et 2 élèves dans prive.membres (les comptes réels servent ; seules des lignes « __test__ » sont créées).
+-- Rejouable : les lignes de test sont supprimées à la fin. Résultat attendu : toutes les lignes avec ok = true.
 
 create temp table if not exists resultats (n int, compte text, test text, ok boolean);
 truncate resultats;
 
 do $$
 declare
-  emma uuid := (select id from prive.membres where role = 'admin' limit 1);
-  jade uuid := (select id from prive.membres where role = 'editrice' limit 1);
-  copine uuid := (select id from prive.membres where role = 'lectrice' limit 1);
+  emma uuid := (select id from prive.membres where role = 'admin' order by prenom limit 1);
+  prof_a uuid := (select id from prive.membres where role = 'prof' order by prenom limit 1);
+  prof_b uuid := (select id from prive.membres where role = 'prof' order by prenom offset 1 limit 1);
+  eleve1 uuid := (select id from prive.membres where role = 'eleve' order by prenom limit 1);
+  eleve2 uuid := (select id from prive.membres where role = 'eleve' order by prenom offset 1 limit 1);
   inconnu uuid := gen_random_uuid();   -- un compte connecté qui n'est pas membre
-  noms text[] := '{}';
-  comptes text[] := '{}';
-  oks boolean[] := '{}';
-  id_crew bigint; id_pers bigint; id_step bigint; id_step2 bigint; id_lex bigint; id_cours bigint; id_cours_copine bigint;
-  nb int; ok boolean; date_avant timestamptz; txt text;
+  prenom_emma text; prenom_prof_a text;
+  noms text[] := '{}'; comptes text[] := '{}'; oks boolean[] := '{}';
+  id_crew bigint; id_pers bigint; id_autre bigint; id_step_a bigint; id_step_b bigint; id_prive_e1 bigint;
+  id_lex bigint; id_hist bigint; id_cours_donne bigint; id_journal_a bigint; id_cours_2 bigint; id_tmp bigint;
+  s_prof_a uuid := gen_random_uuid(); s_prof_b uuid := gen_random_uuid(); s_eleve1 uuid := gen_random_uuid(); s_eleve2 uuid := gen_random_uuid();
+  nb int; ok boolean; txt text;
 begin
-  if emma is null or jade is null or copine is null then
-    raise exception 'Il faut un compte admin, un compte editrice et un compte lectrice dans prive.membres';
+  if emma is null or prof_b is null or eleve2 is null then
+    raise exception 'Il faut 1 compte admin, 2 comptes prof et 2 comptes eleve dans prive.membres (voir donnees/01_membres.sql)';
   end if;
+  select prenom into prenom_emma from prive.membres where id = emma;
+  select prenom into prenom_prof_a from prive.membres where id = prof_a;
+  perform set_config('request.jwt.claims', '{}', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+
+  -- ---------- Appareils de test (script 14) : une connexion enregistrée pour chaque prof et élève ----------
+  insert into prive.appareils (session_id, personne, appareil) values
+    (s_prof_a, prof_a, '__test__'), (s_prof_b, prof_b, '__test__'), (s_eleve1, eleve1, '__test__'), (s_eleve2, eleve2, '__test__');
 
   -- ---------- Lignes de test (créées sans passer par l'API) ----------
   insert into public.createurs (type, nom, cree_par) values ('crew', '__test__ crew', emma) returning id into id_crew;
   insert into public.createurs (type, nom, etiquette, cree_par) values ('personne', '__test__ personne', 'gyal', emma) returning id into id_pers;
+  insert into public.createurs (type, nom, cree_par) values ('personne', '__test__ autre', emma) returning id into id_autre;
   insert into public.membres_crew (crew_id, personne_id) values (id_crew, id_pers);
-  insert into public.steps (nom, createur_id, cree_par) values ('__test__ step 1', id_crew, emma) returning id into id_step;
-  insert into public.steps (nom, cree_par) values ('__test__ step 2', emma) returning id into id_step2;
+  insert into public.steps (nom, createur_id, cree_par) values ('__test__ step A', id_crew, emma) returning id into id_step_a;
+  insert into public.steps (nom, createur_id, cree_par) values ('__test__ step B', id_autre, emma) returning id into id_step_b;
+  insert into public.steps (nom, proprietaire) values ('__test__ privé E1', eleve1) returning id into id_prive_e1;
   insert into public.lexique (terme, definition, cree_par) values ('__test__ terme', 'définition', emma) returning id into id_lex;
-  insert into public.perso_steps (personne, step_id, notes) values (emma, id_step, 'note Emma'), (jade, id_step, 'note Jade');
-  insert into public.cours (personne, jour, notes) values (emma, current_date, '__test__ cours Emma') returning id into id_cours;
-  insert into public.cours_steps (cours_id, step_id) values (id_cours, id_step);
-  insert into public.cours (personne, jour, notes) values (copine, current_date, '__test__ cours copine 1');
+  insert into public.histoire (titre, texte, cree_par) values ('__test__ histoire', 'texte', emma) returning id into id_hist;
+  insert into public.histoire_createurs values (id_hist, id_crew), (id_hist, id_autre);
+  insert into public.cours (personne, jour, type, titre) values (prof_a, current_date, 'donne', '__test__ cours donné') returning id into id_cours_donne;
+  insert into public.cours_eleves values (id_cours_donne, eleve1), (id_cours_donne, emma);
+  insert into public.cours_steps (cours_id, step_id) values (id_cours_donne, id_step_a);
+  insert into public.cours_createurs values (id_cours_donne, id_pers);
+  insert into public.notes_cours (personne, cours_id, notes) values (prof_a, id_cours_donne, 'note de la prof');
+  insert into public.cours (personne, jour, titre) values (prof_a, current_date, '__test__ journal A') returning id into id_journal_a;
+  insert into public.notes_cours (personne, cours_id, notes) values (prof_a, id_journal_a, 'journal');
+  insert into public.cours (personne, jour, titre) values (eleve2, current_date, '__test__ journal E2');
+  insert into public.perso_steps (personne, step_id, notes, dans_biblio) values (eleve1, id_step_a, 'note élève', true);
 
+  reset role;
   -- =================== EMMA (admin) ===================
   perform set_config('request.jwt.claim.sub', emma::text, true);
-  perform set_config('request.jwt.claims', json_build_object('sub', emma, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', emma, 'role', 'authenticated', 'session_id', gen_random_uuid())::text, true);
   set local role authenticated;
-
-  select count(*) into nb from public.steps where nom like '__test__%';
-  comptes := comptes || text 'Emma'; noms := noms || text 'voit les steps'; oks := oks || (nb = 2);
-
+  select count(*) into nb from public.steps where nom like '__test__%' and proprietaire is null; ok := (nb = 2);
+  comptes := comptes || text 'Emma'; noms := noms || text 'voit les 2 steps communs de test'; oks := oks || ok;
+  select count(*) into nb from public.steps where nom like '__test__%' and proprietaire is not null; ok := (nb = 0);
+  comptes := comptes || text 'Emma'; noms := noms || text 'ne voit pas le step privé d''une élève'; oks := oks || ok;
   begin insert into public.steps (nom) values ('__test__ step Emma'); ok := true; exception when others then ok := false; end;
   comptes := comptes || text 'Emma'; noms := noms || text 'ajoute un step'; oks := oks || ok;
-
-  update public.steps set chanson = 'test' where id = id_step; get diagnostics nb = row_count;
-  comptes := comptes || text 'Emma'; noms := noms || text 'modifie un step'; oks := oks || (nb = 1);
-
-  select prenom into txt from public.modifications where table_nom = 'steps' and fiche_id = id_step;
-  comptes := comptes || text 'Emma'; noms := noms || text 'voit « modifié par Emma »'; oks := oks || (txt = 'Emma');
-
-  delete from public.steps where nom = '__test__ step Emma'; get diagnostics nb = row_count;
-  comptes := comptes || text 'Emma'; noms := noms || text 'supprime un step'; oks := oks || (nb = 1);
-
-  select count(*) into nb from public.perso_steps where step_id = id_step;
-  comptes := comptes || text 'Emma'; noms := noms || text 'voit sa note perso, pas celle de Jade'; oks := oks || (nb = 1);
-
-  select count(*) into nb from public.cours where id = id_cours;
-  comptes := comptes || text 'Emma'; noms := noms || text 'voit son cours'; oks := oks || (nb = 1);
-
-  select count(*) into nb from public.cours where notes like '__test__ cours copine%';
-  comptes := comptes || text 'Emma'; noms := noms || text 'ne voit pas les cours de la copine'; oks := oks || (nb = 0);
-
+  update public.steps set chanson = 'test' where id = id_step_a; get diagnostics nb = row_count; ok := (nb = 1);
+  comptes := comptes || text 'Emma'; noms := noms || text 'modifie un step'; oks := oks || ok;
+  select prenom into txt from public.modifications where table_nom = 'steps' and fiche_id = id_step_a; ok := (txt = prenom_emma);
+  comptes := comptes || text 'Emma'; noms := noms || text 'voit « modifié par Emma »'; oks := oks || ok;
+  delete from public.steps where nom = '__test__ step Emma'; get diagnostics nb = row_count; ok := (nb = 1);
+  comptes := comptes || text 'Emma'; noms := noms || text 'supprime un step'; oks := oks || ok;
+  select count(*) into nb from public.cours where id = id_cours_donne; ok := (nb = 1);
+  comptes := comptes || text 'Emma'; noms := noms || text 'voit le cours donné de la prof A'; oks := oks || ok;
+  select count(*) into nb from public.cours where id = id_journal_a; ok := (nb = 0);
+  comptes := comptes || text 'Emma'; noms := noms || text 'ne voit pas le journal (cours perso) de la prof A'; oks := oks || ok;
+  select count(*) into nb from public.notes_cours where cours_id = id_cours_donne and personne = prof_a; ok := (nb = 0);
+  comptes := comptes || text 'Emma'; noms := noms || text 'ne voit pas les notes de cours de la prof A'; oks := oks || ok;
+  begin insert into public.cours_eleves (cours_id, eleve) values (id_cours_donne, eleve2); delete from public.cours_eleves where cours_id = id_cours_donne and eleve = eleve2; get diagnostics nb = row_count; ok := (nb = 1); exception when others then ok := false; end;
+  comptes := comptes || text 'Emma'; noms := noms || text 'coche puis décoche une élève sur le cours de la prof A'; oks := oks || ok;
   begin update public.createurs set etiquette = 'mixte' where id = id_pers; ok := false; exception when others then ok := true; end;
   comptes := comptes || text 'Emma'; noms := noms || text 'la base refuse « mixte » pour une personne'; oks := oks || ok;
-
-  begin update public.steps set liens = array['http://exemple.com'] where id = id_step; ok := false; exception when others then ok := true; end;
+  begin update public.steps set liens = array['http://exemple.com'] where id = id_step_a; ok := false; exception when others then ok := true; end;
   comptes := comptes || text 'Emma'; noms := noms || text 'la base refuse un lien sans https'; oks := oks || ok;
-
   begin insert into public.lieux (type, nom, latitude, longitude) values ('quartier', '__test__ quartier', 18, -77); ok := false; exception when others then ok := true; end;
   comptes := comptes || text 'Emma'; noms := noms || text 'la base refuse un quartier sans ville'; oks := oks || ok;
 
   reset role;
-
-  -- =================== JADE (éditrice) ===================
-  perform set_config('request.jwt.claim.sub', jade::text, true);
-  perform set_config('request.jwt.claims', json_build_object('sub', jade, 'role', 'authenticated')::text, true);
+  -- =================== PROF A ===================
+  perform set_config('request.jwt.claim.sub', prof_a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_a, 'role', 'authenticated', 'session_id', s_prof_a)::text, true);
   set local role authenticated;
-
-  select count(*) into nb from public.steps where nom like '__test__%';
-  comptes := comptes || text 'Jade'; noms := noms || text 'voit les steps'; oks := oks || (nb = 2);
-
-  begin insert into public.steps (nom) values ('__test__ step Jade'); ok := true; exception when others then ok := false; end;
-  comptes := comptes || text 'Jade'; noms := noms || text 'ajoute un step'; oks := oks || ok;
-
-  update public.steps set chanson = 'test Jade' where id = id_step; get diagnostics nb = row_count;
-  comptes := comptes || text 'Jade'; noms := noms || text 'modifie un step'; oks := oks || (nb = 1);
-
-  select prenom into txt from public.modifications where table_nom = 'steps' and fiche_id = id_step;
-  comptes := comptes || text 'Jade'; noms := noms || text 'voit « modifié par Jade »'; oks := oks || (txt = 'Jade');
-
-  delete from public.steps where id = id_step2; get diagnostics nb = row_count;
-  comptes := comptes || text 'Jade'; noms := noms || text 'ne supprime pas un step'; oks := oks || (nb = 0);
-
-  delete from public.createurs where id = id_pers; get diagnostics nb = row_count;
-  comptes := comptes || text 'Jade'; noms := noms || text 'ne supprime pas un créateur'; oks := oks || (nb = 0);
-
-  delete from public.lexique where id = id_lex; get diagnostics nb = row_count;
-  comptes := comptes || text 'Jade'; noms := noms || text 'ne supprime pas un terme du lexique'; oks := oks || (nb = 0);
-
-  delete from public.membres_crew where crew_id = id_crew and personne_id = id_pers; get diagnostics nb = row_count;
-  comptes := comptes || text 'Jade'; noms := noms || text 'peut retirer un membre d''un crew'; oks := oks || (nb = 1);
-
-  select count(*) into nb from public.perso_steps where step_id = id_step;
-  comptes := comptes || text 'Jade'; noms := noms || text 'voit sa note perso, pas celle d''Emma'; oks := oks || (nb = 1);
-
-  select count(*) into nb from public.cours where id = id_cours;
-  comptes := comptes || text 'Jade'; noms := noms || text 'ne voit pas les cours d''Emma'; oks := oks || (nb = 0);
-
-  begin insert into public.perso_steps (personne, step_id) values (emma, id_step2); ok := false; exception when others then ok := true; end;
-  comptes := comptes || text 'Jade'; noms := noms || text 'ne peut pas écrire au nom d''Emma'; oks := oks || ok;
-
-  begin insert into public.steps (nom, cree_par) values ('__test__ faux auteur', emma); ok := false; exception when others then ok := true; end;
-  comptes := comptes || text 'Jade'; noms := noms || text 'ne peut pas choisir l''auteur d''une fiche'; oks := oks || ok;
-
-  begin insert into public.modifications (table_nom, fiche_id, prenom) values ('steps', id_step, 'Emma'); ok := false; exception when others then ok := true; end;
-  comptes := comptes || text 'Jade'; noms := noms || text 'ne peut pas écrire dans « modifié par »'; oks := oks || ok;
-
-  -- « Cette fiche a été modifiée entre-temps » : la 2e mise à jour avec l'ancienne date ne touche rien
-  select modifie_le into date_avant from public.steps where id = id_step2;
-  update public.steps set chanson = 'version 1' where id = id_step2 and modifie_le = date_avant;
-  update public.steps set chanson = 'version 2' where id = id_step2 and modifie_le = date_avant; get diagnostics nb = row_count;
-  comptes := comptes || text 'Jade'; noms := noms || text 'n''écrase pas une fiche modifiée entre-temps'; oks := oks || (nb = 0);
+  select count(*) into nb from public.steps where nom like '__test__%'; ok := (nb = 2);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'voit les 2 steps communs, pas le step privé de l''élève'; oks := oks || ok;
+  begin insert into public.steps (nom) values ('__test__ step prof'); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ajoute un step commun'; oks := oks || ok;
+  update public.steps set chanson = 'prof' where id = id_step_a; get diagnostics nb = row_count; ok := (nb = 1);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'modifie un step'; oks := oks || ok;
+  delete from public.steps where id = id_step_b; get diagnostics nb = row_count; ok := (nb = 0);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ne peut pas supprimer un step'; oks := oks || ok;
+  select count(*) into nb from public.modifications where table_nom = 'steps' and fiche_id = id_step_a; ok := (nb = 1);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'voit « modifié par »'; oks := oks || ok;
+  select count(*) into nb from public.cours_eleves where cours_id = id_cours_donne; ok := (nb = 2);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'voit les présences de son cours'; oks := oks || ok;
+  begin insert into public.cours_eleves (cours_id, eleve) values (id_cours_donne, eleve2); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'coche une élève'; oks := oks || ok;
+  delete from public.cours_eleves where cours_id = id_cours_donne and eleve = eleve2; get diagnostics nb = row_count; ok := (nb = 1);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'la décoche'; oks := oks || ok;
+  select count(*) into nb from public.notes_cours where cours_id = id_cours_donne; ok := (nb = 1);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'voit sa note sur son cours'; oks := oks || ok;
+  begin insert into public.cours (jour, type, titre) values (current_date, 'donne', '__test__ cours prof 2') returning id, prof_texte into id_cours_2, txt; ok := (txt = prenom_prof_a); exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'crée un cours donné, signé de son prénom'; oks := oks || ok;
+  begin insert into public.cours_steps (cours_id, step_id) values (id_cours_2, id_step_b); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'y ajoute un step commun'; oks := oks || ok;
+  begin insert into public.cours_createurs (cours_id, createur_id) values (id_cours_2, id_autre); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'y ajoute un créateur abordé'; oks := oks || ok;
+  select count(*) into nb from public.liste_membres() where id = eleve1 and role = 'eleve'; ok := (nb = 1);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'voit la liste des membres (pour les présences)'; oks := oks || ok;
+  select count(*) into nb from public.perso_steps where personne = eleve1; ok := (nb = 0);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ne voit pas la bibliothèque d''une élève'; oks := oks || ok;
+  select count(*) into nb from public.cours where titre = '__test__ journal E2'; ok := (nb = 0);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ne voit pas le cours perso d''une élève'; oks := oks || ok;
+  begin insert into public.steps (nom, proprietaire) values ('__test__ privé prof', prof_a) returning id into id_tmp; select count(*) into nb from public.modifications where table_nom = 'steps' and fiche_id = id_tmp; ok := (nb = 0); exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'crée un step privé, sans « modifié par »'; oks := oks || ok;
 
   reset role;
-
-  -- =================== COPINE (lectrice) ===================
-  perform set_config('request.jwt.claim.sub', copine::text, true);
-  perform set_config('request.jwt.claims', json_build_object('sub', copine, 'role', 'authenticated')::text, true);
+  -- =================== PROF B ===================
+  perform set_config('request.jwt.claim.sub', prof_b::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_b, 'role', 'authenticated', 'session_id', s_prof_b)::text, true);
   set local role authenticated;
-
-  select count(*) into nb from public.steps where nom like '__test__%';
-  comptes := comptes || text 'Copine'; noms := noms || text 'voit les steps'; oks := oks || (nb >= 2);
-
-  select count(*) into nb from public.modifications;
-  comptes := comptes || text 'Copine'; noms := noms || text 'ne voit pas « modifié par »'; oks := oks || (nb = 0);
-
-  begin insert into public.steps (nom) values ('__test__ step copine'); ok := false; exception when others then ok := true; end;
-  comptes := comptes || text 'Copine'; noms := noms || text 'ne peut pas ajouter un step'; oks := oks || ok;
-
-  update public.steps set chanson = 'copine' where id = id_step; get diagnostics nb = row_count;
-  comptes := comptes || text 'Copine'; noms := noms || text 'ne peut pas modifier un step'; oks := oks || (nb = 0);
-
-  delete from public.steps where id = id_step; get diagnostics nb = row_count;
-  comptes := comptes || text 'Copine'; noms := noms || text 'ne peut pas supprimer un step'; oks := oks || (nb = 0);
-
-  -- Espace privé des copines (script 11) : seulement ses lignes à elle
-  select count(*) into nb from public.perso_steps;
-  comptes := comptes || text 'Copine'; noms := noms || text 'ne voit pas la partie privée d''Emma ni de Jade'; oks := oks || (nb = 0);
-
-  begin insert into public.perso_steps (step_id, notes, dans_biblio, reperes, video)
-    values (id_step, 'copine', true, 'part sur le 1', 'https://drive.google.com/file/d/test'); ok := true; exception when others then ok := false; end;
-  comptes := comptes || text 'Copine'; noms := noms || text 'ajoute un step à sa bibliothèque (repères, vidéo)'; oks := oks || ok;
-
-  select count(*) into nb from public.perso_steps;
-  comptes := comptes || text 'Copine'; noms := noms || text 'voit seulement sa ligne privée'; oks := oks || (nb = 1);
-
-  begin update public.perso_steps set video = 'http://pas-sur.test' where step_id = id_step; ok := false; exception when others then ok := true; end;
-  comptes := comptes || text 'Copine'; noms := noms || text 'lien vidéo sans https refusé'; oks := oks || ok;
-
-  update public.perso_steps set notes = 'copine' where personne = emma; get diagnostics nb = row_count;
-  comptes := comptes || text 'Copine'; noms := noms || text 'ne modifie pas la partie privée d''Emma'; oks := oks || (nb = 0);
-
-  begin insert into public.perso_steps (personne, step_id) values (emma, id_step2); ok := false; exception when others then ok := true; end;
-  comptes := comptes || text 'Copine'; noms := noms || text 'ne peut pas écrire au nom d''Emma'; oks := oks || ok;
-
-  select count(*) into nb from public.cours;
-  comptes := comptes || text 'Copine'; noms := noms || text 'voit son cours, pas ceux d''Emma'; oks := oks || (nb = 1);
-
-  begin
-    insert into public.cours (jour, notes) values (current_date, '__test__ cours copine 2') returning id into id_cours_copine;
-    insert into public.cours_steps (cours_id, step_id) values (id_cours_copine, id_step);
-    ok := true;
-  exception when others then ok := false; end;
-  comptes := comptes || text 'Copine'; noms := noms || text 'crée un cours avec un step vu'; oks := oks || ok;
-
-  begin insert into public.cours_steps (cours_id, step_id) values (id_cours, id_step2); ok := false; exception when others then ok := true; end;
-  comptes := comptes || text 'Copine'; noms := noms || text 'n''ajoute rien aux cours d''Emma'; oks := oks || ok;
-
-  begin perform 1 from prive.membres; ok := false; exception when others then ok := true; end;
-  comptes := comptes || text 'Copine'; noms := noms || text 'ne lit pas la liste des membres'; oks := oks || ok;
+  select count(*) into nb from public.cours where id = id_cours_donne; ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne voit pas le cours donné de la prof A'; oks := oks || ok;
+  begin insert into public.cours_eleves (cours_id, eleve) values (id_cours_donne, eleve2); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas y cocher une élève'; oks := oks || ok;
+  begin insert into public.cours_steps (cours_id, step_id) values (id_cours_donne, id_step_b); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas y ajouter un step'; oks := oks || ok;
+  update public.cours set salle = 'x' where id = id_cours_donne; get diagnostics nb = row_count; ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas le modifier'; oks := oks || ok;
+  delete from public.cours where id = id_cours_donne; get diagnostics nb = row_count; ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas le supprimer'; oks := oks || ok;
+  select count(*) into nb from public.cours_eleves where cours_id = id_cours_donne; ok := (nb = 0); select count(*) into nb from public.notes_cours where cours_id = id_cours_donne; ok := ok and (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne voit pas les présences ni les notes de la prof A'; oks := oks || ok;
+  select count(*) into nb from public.steps where nom = '__test__ privé prof'; ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne voit pas le step privé de la prof A'; oks := oks || ok;
 
   reset role;
+  -- =================== ÉLÈVE 1 (présente au cours de la prof A) ===================
+  perform set_config('request.jwt.claim.sub', eleve1::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', eleve1, 'role', 'authenticated', 'session_id', s_eleve1)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.steps where id = id_step_a; ok := (nb = 1);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'voit le step du cours'; oks := oks || ok;
+  select count(*) into nb from public.steps where id = id_step_b; ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne voit pas l''autre step commun'; oks := oks || ok;
+  select count(*) into nb from public.steps where id = id_prive_e1; ok := (nb = 1);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'voit son step privé'; oks := oks || ok;
+  select count(*) into nb from public.createurs where id in (id_crew, id_pers); ok := (nb = 2);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'voit le crew du step et la personne abordée'; oks := oks || ok;
+  select count(*) into nb from public.createurs where id = id_autre; ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne voit pas un créateur non partagé'; oks := oks || ok;
+  select count(*) into nb from public.membres_crew where crew_id = id_crew; ok := (nb = 1);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'voit le lien entre le crew et son membre'; oks := oks || ok;
+  select prof_texte into txt from public.cours where id = id_cours_donne; ok := (txt = prenom_prof_a);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'voit le cours, avec le prénom de la prof'; oks := oks || ok;
+  select count(*) into nb from public.cours_steps where cours_id = id_cours_donne; ok := (nb = 1); select count(*) into nb from public.cours_createurs where cours_id = id_cours_donne; ok := ok and (nb = 1);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'voit les steps et les créateurs du cours'; oks := oks || ok;
+  select count(*) into nb from public.cours_eleves where cours_id = id_cours_donne; ok := (nb = 1);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'voit seulement SA présence (pas les autres)'; oks := oks || ok;
+  select count(*) into nb from public.notes_cours where cours_id = id_cours_donne; ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne voit pas la note de la prof'; oks := oks || ok;
+  begin insert into public.notes_cours (cours_id, notes) values (id_cours_donne, 'note élève'); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'écrit sa note sur le cours suivi'; oks := oks || ok;
+  select count(*) into nb from public.cours where id = id_cours_2; ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne voit pas le 2e cours de la prof A'; oks := oks || ok;
+  begin insert into public.steps (nom) values ('__test__ step élève'); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas créer de step commun'; oks := oks || ok;
+  begin insert into public.steps (nom, proprietaire, createur_id) values ('__test__ privé E1 bis', eleve1, id_crew); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'crée un step privé'; oks := oks || ok;
+  begin insert into public.steps (nom, proprietaire) values ('__test__ step B', eleve1); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'peut nommer un step privé comme un step commun qu''elle ne voit pas'; oks := oks || ok;
+  begin insert into public.steps (nom, proprietaire, createur_id) values ('__test__ privé E1 ter', eleve1, id_autre); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas relier son step à un créateur non partagé'; oks := oks || ok;
+  begin insert into public.steps (nom, proprietaire) values ('__test__ privé usurpé', eleve2); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas créer un step privé au nom d''une autre'; oks := oks || ok;
+  update public.steps set chanson = 'x' where id = id_step_a; get diagnostics nb = row_count; ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas modifier un step commun'; oks := oks || ok;
+  begin insert into public.cours (jour, type, titre) values (current_date, 'donne', '__test__ faux cours'); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas créer de cours donné'; oks := oks || ok;
+  begin insert into public.cours (jour, titre) values (current_date, '__test__ journal E1') returning id into id_tmp; ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'crée un cours perso'; oks := oks || ok;
+  begin insert into public.cours_steps (cours_id, step_id) values (id_tmp, id_step_b); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas y mettre un step qu''elle ne voit pas'; oks := oks || ok;
+  begin insert into public.cours_steps (cours_id, step_id) values (id_tmp, id_step_a); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'peut y mettre le step du cours'; oks := oks || ok;
+  begin insert into public.cours_eleves (cours_id, eleve) values (id_cours_2, eleve1); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas se cocher elle-même à un cours'; oks := oks || ok;
+  begin insert into public.perso_steps (step_id, dans_biblio) values (id_step_b, true); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas ajouter à sa biblio un step qu''elle ne voit pas'; oks := oks || ok;
+  select count(*) into nb from public.modifications; ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne voit pas « modifié par »'; oks := oks || ok;
+  select count(*) into nb from public.lexique where id = id_lex; ok := (nb = 1); select count(*) into nb from public.histoire where id = id_hist; ok := ok and (nb = 1);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'voit le lexique et l''histoire'; oks := oks || ok;
+  select count(*) into nb from public.histoire_createurs where histoire_id = id_hist; ok := (nb = 1);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'dans l''histoire, voit seulement les créateurs partagés'; oks := oks || ok;
+  select count(*) into nb from public.liste_membres(); ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'n''a pas accès à la liste des membres'; oks := oks || ok;
+  select role into txt from public.mon_profil(); ok := (txt = 'eleve');
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'son profil dit « eleve »'; oks := oks || ok;
 
-  -- =================== COMPTE CONNECTÉ, PAS MEMBRE ===================
+  reset role;
+  -- =================== PROF A retire l'élève 1 du cours ===================
+  perform set_config('request.jwt.claim.sub', prof_a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_a, 'role', 'authenticated', 'session_id', s_prof_a)::text, true);
+  set local role authenticated;
+  delete from public.cours_eleves where cours_id = id_cours_donne and eleve = eleve1; get diagnostics nb = row_count; ok := (nb = 1);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'retire l''élève 1'; oks := oks || ok;
+
+  reset role;
+  -- =================== ÉLÈVE 1 (après le retrait) ===================
+  perform set_config('request.jwt.claim.sub', eleve1::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', eleve1, 'role', 'authenticated', 'session_id', s_eleve1)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.steps where id = id_step_a; ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne voit plus le step du cours'; oks := oks || ok;
+  select count(*) into nb from public.cours where id = id_cours_donne; ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne voit plus le cours'; oks := oks || ok;
+  select count(*) into nb from public.perso_steps where step_id = id_step_a; ok := (nb = 1);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'garde ses notes sur le step (elles reviendront avec l''accès)'; oks := oks || ok;
+
+  reset role;
+  -- =================== ÉLÈVE 2 (pas venue au cours) ===================
+  perform set_config('request.jwt.claim.sub', eleve2::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', eleve2, 'role', 'authenticated', 'session_id', s_eleve2)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.steps where nom like '__test__%'; ok := (nb = 0);
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'ne voit aucun step de test (ni communs ni privés)'; oks := oks || ok;
+  select count(*) into nb from public.cours where titre like '__test__%'; ok := (nb = 1);
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'voit seulement son propre cours (ni le cours donné, ni celui de l''élève 1)'; oks := oks || ok;
+  select count(*) into nb from public.createurs where nom like '__test__%'; ok := (nb = 0);
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'ne voit aucun créateur de test'; oks := oks || ok;
+  select count(*) into nb from public.lexique where id = id_lex; ok := (nb = 1);
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'voit le lexique'; oks := oks || ok;
+
+  reset role;
+  -- =================== APPAREILS : élève 2 sur un appareil non enregistré ===================
+  perform set_config('request.jwt.claim.sub', eleve2::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', eleve2, 'role', 'authenticated', 'session_id', gen_random_uuid())::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.lexique where id = id_lex; ok := (nb = 0);
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'sur un appareil non enregistré, ne voit rien (même pas le lexique)'; oks := oks || ok;
+  select role into txt from public.mon_profil(); ok := (txt = 'eleve');
+  comptes := comptes || text 'Élève 2'; noms := noms || text 'son profil reste lisible (pour que l''appli enregistre l''appareil)'; oks := oks || ok;
+
+  reset role;
+  -- =================== APPAREILS : élève 1 sur son appareil enregistré ===================
+  perform set_config('request.jwt.claim.sub', eleve1::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', eleve1, 'role', 'authenticated', 'session_id', s_eleve1)::text, true);
+  set local role authenticated;
+  select public.enregistrer_appareil('Test') into txt; ok := (txt = 'ok');
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'enregistrer son appareil déjà connu répond « ok »'; oks := oks || ok;
+  perform public.liberer_appareil(); select count(*) into nb from public.lexique where id = id_lex; ok := (nb = 0);
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'se déconnecte : la place est libérée, elle ne voit plus rien'; oks := oks || ok;
+
+  reset role;
+  -- =================== APPAREILS : Emma sur un appareil non enregistré ===================
+  perform set_config('request.jwt.claim.sub', emma::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', emma, 'role', 'authenticated', 'session_id', gen_random_uuid())::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.lexique where id = id_lex; ok := (nb = 1);
+  comptes := comptes || text 'Emma'; noms := noms || text 'n''a pas besoin d''appareil enregistré'; oks := oks || ok;
+
+  reset role;
+  -- =================== COMPTE SANS RÔLE ===================
   perform set_config('request.jwt.claim.sub', inconnu::text, true);
-  perform set_config('request.jwt.claims', json_build_object('sub', inconnu, 'role', 'authenticated')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', inconnu, 'role', 'authenticated', 'session_id', gen_random_uuid())::text, true);
   set local role authenticated;
-
-  select count(*) into nb from public.steps;
-  comptes := comptes || text 'Sans rôle'; noms := noms || text 'ne voit aucun step'; oks := oks || (nb = 0);
-
-  select (select count(*) from public.createurs) + (select count(*) from public.lieux) + (select count(*) from public.lexique) into nb;
-  comptes := comptes || text 'Sans rôle'; noms := noms || text 'ne voit aucun créateur, lieu ni terme'; oks := oks || (nb = 0);
-
-  begin insert into public.steps (nom) values ('__test__ step inconnu'); ok := false; exception when others then ok := true; end;
+  select (select count(*) from public.steps) + (select count(*) from public.lexique) + (select count(*) from public.cours) + (select count(*) from public.createurs) into nb; ok := (nb = 0);
+  comptes := comptes || text 'Sans rôle'; noms := noms || text 'ne voit rien'; oks := oks || ok;
+  begin insert into public.lexique (terme, definition) values ('__test__ inconnu', 'x'); ok := false; exception when others then ok := true; end;
   comptes := comptes || text 'Sans rôle'; noms := noms || text 'ne peut rien ajouter'; oks := oks || ok;
-
-  select count(*) into nb from public.mon_profil();
-  comptes := comptes || text 'Sans rôle'; noms := noms || text 'n''a pas de profil'; oks := oks || (nb = 0);
-
-  select (select count(*) from public.cours) + (select count(*) from public.perso_steps) into nb;
-  comptes := comptes || text 'Sans rôle'; noms := noms || text 'ne voit aucun cours ni partie privée'; oks := oks || (nb = 0);
-
-  begin insert into public.cours (jour, notes) values (current_date, '__test__ cours inconnu'); ok := false; exception when others then ok := true; end;
+  select count(*) into nb from public.mon_profil(); ok := (nb = 0);
+  comptes := comptes || text 'Sans rôle'; noms := noms || text 'n''a pas de profil'; oks := oks || ok;
+  begin insert into public.cours (jour, titre) values (current_date, '__test__ cours inconnu'); ok := false; exception when others then ok := true; end;
   comptes := comptes || text 'Sans rôle'; noms := noms || text 'ne peut pas créer de cours'; oks := oks || ok;
 
   reset role;
-
   -- =================== VISITEUR NON CONNECTÉ ===================
   perform set_config('request.jwt.claim.sub', '', true);
   perform set_config('request.jwt.claims', '{"role":"anon"}', true);
   set local role anon;
-
   begin perform 1 from public.steps limit 1; ok := false; exception when others then ok := true; end;
   comptes := comptes || text 'Visiteur'; noms := noms || text 'ne lit pas les steps'; oks := oks || ok;
-
   begin perform 1 from public.mon_profil(); ok := false; exception when others then ok := true; end;
   comptes := comptes || text 'Visiteur'; noms := noms || text 'ne peut pas appeler mon_profil()'; oks := oks || ok;
+  begin perform 1 from public.liste_membres(); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Visiteur'; noms := noms || text 'ne peut pas lire la liste des membres'; oks := oks || ok;
 
   reset role;
   perform set_config('request.jwt.claims', '{}', true);
+  perform set_config('request.jwt.claim.sub', '', true);
 
   -- ---------- Nettoyage ----------
-  delete from public.cours where id = id_cours or notes like '__test__%';
+  delete from public.cours where titre like '__test__%';
   delete from public.steps where nom like '__test__%';
-  delete from public.lexique where id = id_lex;
+  delete from public.lexique where id = id_lex or terme like '__test__%';
+  delete from public.histoire where id = id_hist;
   delete from public.lieux where nom like '__test__%';
   delete from public.createurs where nom like '__test__%';
+  delete from prive.appareils where session_id in (s_prof_a, s_prof_b, s_eleve1, s_eleve2);
 
   for i in 1 .. array_length(noms, 1) loop
     insert into resultats values (i, comptes[i], noms[i], oks[i]);
@@ -238,5 +317,5 @@ end $$;
 
 select n, compte, test, ok from resultats
 union all
-select 99, 'TOTAL', count(*) filter (where ok) || ' / ' || count(*) || ' réussis', bool_and(ok) from resultats
+select 999, 'TOTAL', count(*) filter (where ok) || ' / ' || count(*) || ' réussis', bool_and(ok) from resultats
 order by n;

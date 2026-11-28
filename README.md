@@ -14,47 +14,83 @@ Tout le reste est dans les scripts `sql/`.
 - **Authentication → Users** : comptes créés à la main (Emma, Jade, une copine de test, un compte de test sans rôle).
 - **GitHub** : dépôt public `261116-dancehall` sur le compte de Régine, Emma collaboratrice. **Settings → Pages** : branche `main`, dossier racine.
 
-## 👥 Rôles
+## 👥 Rôles (depuis le script 13)
 
-- **admin** (Emma) : lit, ajoute, modifie et supprime tout.
-- **editrice** (Jade) : lit, ajoute et modifie ; ne supprime aucune fiche, mais peut retirer un lien (un membre d'un crew, par exemple).
-- **lectrice** (les copines) : lit la base commune (steps, créateurs, carte, savoir) sans la modifier.
-- **Tout le monde** a son espace privé : « Ma bibliothèque », niveau, « À travailler », Mes repères, Mes notes, Ma vidéo, onglet Cours. Chacune ne voit et ne modifie que le sien.
-- Le bouton **+** de l'onglet Steps (Emma et Jade) ajoute un step, une personne ou un crew.
+- **admin** (Emma) : lit, ajoute, modifie et supprime tout ; voit et gère aussi les cours donnés par les profs.
+- **prof** (Jade, Marie, Sophie, Margaux) : voit toute la base commune, ajoute et modifie (ne supprime aucune fiche, mais peut retirer un lien). Donne des cours : coche les élèves présentes, choisit les steps partagés et les créateurs abordés. Ne voit pas les cours des autres profs.
+- **eleve** (toutes les autres) : voit seulement les steps des cours où elle était, leurs créateurs et les créateurs abordés ; Lexique, Histoire et lieux pour toutes. Ajoute ses propres steps, privés. Pas de « Modifié par ».
+- **Tout le monde** a son espace privé : « Ma bibliothèque », niveau, « À travailler », Mes repères, Mes notes, Ma vidéo, ses steps privés, ses cours perso, ses notes sur un cours. Personne d'autre ne les voit, Emma et les profs comprises.
+- **L'accès suit le cours** : une élève retirée d'un cours (ou un cours supprimé) ne voit plus ses steps ; ses notes restent enregistrées et reviennent avec l'accès.
 - Un compte qui n'est pas dans la liste des membres ne voit rien.
+- Nouvelle élève : compte créé par Emma (Authentication → Users → Add user, « Auto Confirm User »), puis une ligne `'eleve'` dans `donnees/01_membres.sql`.
 
 ## 🗄️ Base de données : ordre des scripts (Supabase → SQL Editor)
 
 1. `sql/01_tables.sql`
 2. `sql/02_securite.sql`
 3. `sql/03_stockage.sql`
-4. `donnees/01_membres.sql` ⚠️ **gardé sur l'ordi d'Emma, jamais sur GitHub** (prénoms des copines, dépôt public)
-5. `sql/04_test_securite.sql` : toutes les lignes doivent être `ok = true`
-6. `sql/05_depart.sql` : données de départ (lieux, créateurs, steps, avec leurs sources)
-7. `sql/06_cours_steps_gardes.sql` : un step supprimé reste dans les cours où il a été vu (son nom est gardé). Doit afficher « ok : un step supprimé reste dans le cours »
-8. `sql/07_sous_categories.sql` : sous-catégories des steps (pour l'instant « Waistline technique » sous Female). Pour en ajouter une : une ligne de plus dans ce script, puis le relancer. Doit afficher « ok : Waistline technique (gyal) »
-9. `sql/08_instagram.sql` : compte Instagram des créateurs (le @ cliquable dans leur fiche). Doit afficher « ok : compte Instagram des créateurs »
-10. `sql/11_espace_prive.sql` : espace privé pour tout le monde, copines comprises (« Ma bibliothèque », Mes repères, Ma vidéo, onglet Cours). Chacune ne voit et n'écrit que ses lignes ; la base commune reste écrite par Emma et Jade. Doit afficher les 9 colonnes de `perso_steps` et 3 règles avec `est_membre()`. Puis relancer `04_test_securite.sql` (48 / 48).
-11. `sql/12_reprise_bibliotheque.sql` : **une seule fois**, après 11 et avant de publier l'appli 4a6. Un step qui avait déjà un niveau, « À travailler » ou une note entre dans « Ma bibliothèque » de sa propriétaire. Rejouable sans effet (la reprise est notée dans `prive.reprises`).
+4. `donnees/01_membres.sql` ⚠️ **gardé sur l'ordi d'Emma, jamais sur GitHub** (prénoms et e-mails, dépôt public). Rôles : `admin`, `prof`, `eleve`.
+5. `sql/05_depart.sql` : données de départ (lieux, créateurs, steps, avec leurs sources)
+6. `sql/06_cours_steps_gardes.sql` : un step supprimé reste dans les cours où il a été vu (son nom est gardé). Doit afficher « ok : un step supprimé reste dans le cours »
+7. `sql/07_sous_categories.sql` : sous-catégories des steps (pour l'instant « Waistline technique » sous Female). Pour en ajouter une : une ligne de plus dans ce script, puis le relancer. Doit afficher « ok : Waistline technique (gyal) »
+8. `sql/08_instagram.sql` : compte Instagram des créateurs (le @ cliquable dans leur fiche). Doit afficher « ok : compte Instagram des créateurs »
+9. `sql/11_espace_prive.sql` : colonnes de « Ma bibliothèque » (dans_biblio, Mes repères, Ma vidéo).
+10. `sql/12_reprise_bibliotheque.sql` : reprise faite une seule fois (version 4a6). Rejouable sans effet.
+11. `sql/13_profs_eleves.sql` : profs et élèves (rôles, cours donnés, présences, steps privés, notes de cours, toutes les règles d'accès de la partie privée et des steps). **Toujours en dernier.** La première fois, il efface les bibliothèques et les cours des élèves (faire une sauvegarde avant) ; ensuite il ne touche plus aux données.
+12. `sql/14_appareils.sql` : limite d'appareils (2 par élève, 3 par prof, pas de limite pour Emma).
+13. `sql/04_test_securite.sql` : 85 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
 
-⚠️ Si on relance un jour `02_securite.sql`, il faut relancer ensuite `06`, `07`, `08` et `11`, dans l'ordre : 02 remet les droits de départ et oublie les colonnes ajoutées après.
+⚠️ Si on relance un script plus ancien (01, 02, 03, 06, 07, 08, 11…), relancer ensuite `13_profs_eleves.sql` puis `14_appareils.sql` : ce sont eux qui posent les règles d'accès finales. Relancés seuls, les anciens scripts ne donnent jamais plus d'accès (les élèves voient moins, jamais plus), mais l'appli peut ne plus marcher.
+
+## 🚀 Passage à la version 5a (une seule fois, le même soir)
+
+Dans Supabase → SQL Editor, dans cet ordre :
+1. `09_sauvegarde.sql` → enregistrer le résultat dans `sauvegarde_AAAA-MM-JJ.json` (avant tout le reste : le script 13 efface les bibliothèques des élèves).
+2. `02_securite.sql`, puis `03_stockage.sql` (nouvelles règles de lecture).
+3. `06`, `07`, `08`, `11` (02 a remis les droits de départ).
+4. `13_profs_eleves.sql`, puis `14_appareils.sql`.
+5. `donnees/01_membres.sql` (rôles `prof` et `eleve`).
+6. `04_test_securite.sql` : 85 / 85.
+7. Publier les fichiers de l'appli 5a sur GitHub.
+
+## 👩‍🏫 Profs et élèves (version 5a)
+
+- **Cours donné** (Emma et les profs, choix par défaut) : date, titre, salle, steps partagés, créateurs abordés, élèves présentes (cases à cocher, avec recherche), lien de la choré. Les présences se changent aussi depuis la fiche (« Modifier » à côté de « Élèves présentes »).
+- **Cours perso** : le journal de chacune (stage, autre école). Il n'ouvre aucun accès.
+- **Mes notes** sur un cours : toujours pour soi seule (la prof ne voit pas celles des élèves, et inversement).
+- **Élève** : une seule liste, « Ma bibliothèque » (steps de ses cours + ses steps à elle, marqués « Privé »), filtres « Mes cours » / « Mes steps ». Le + ouvre directement « Nouveau step ». Dans l'onglet Cours : les cours où elle était (« Tu étais là ») et ses cours perso.
+- **Step à moi** (tout le monde) : même formulaire qu'un step commun, sans sources ; créateur choisi dans la liste ou tapé (« Autre »). Il peut porter le nom d'un step commun.
+- Emma voit les cours donnés de toutes les profs (présences, steps), pas leurs notes ni leurs steps privés.
+
+## 📱 Appareils (script 14)
+
+- Un appareil = une connexion sur un téléphone ou un ordi (l'appli installée et Safari comptent pour deux). L'appli l'enregistre juste après la connexion.
+- Limite : **2 par élève, 3 par prof**, pas de limite pour Emma. Au-delà : « Trop d'appareils, demande à Emma », et l'appareil ne voit rien.
+- Se déconnecter libère la place. Une connexion supprimée chez Supabase est oubliée toute seule à la connexion suivante.
+- Voir les appareils de chacune (SQL Editor) :
+  `select m.prenom, a.appareil, a.ajoute_le from prive.appareils a join prive.membres m on m.id = a.personne order by m.prenom, a.ajoute_le;`
+- Téléphone perdu, changé ou compte prêté : déconnecter tous les appareils d'une personne (elle se reconnecte ensuite sur les siens) :
+  `delete from auth.sessions where user_id = (select id from prive.membres where prenom = 'PRÉNOM');`
+- Limite connue : ça n'empêche pas une élève de se déconnecter et de prêter son mot de passe ; ça empêche d'utiliser un compte à plusieurs en même temps.
 
 ## 💾 Sauvegarde (une fois par mois)
 
 L'offre gratuite de Supabase ne fait pas de sauvegarde automatique.
-- `sql/09_sauvegarde.sql` (SQL Editor → Run) : copier le résultat dans `sauvegarde_AAAA-MM-JJ.json`, sur l'ordi d'Emma. ⚠️ Jamais sur GitHub : il contient les cours et la partie privée de chacune (Jade et les copines), les prénoms et les rôles. Garder les 3 dernières.
+- `sql/09_sauvegarde.sql` (SQL Editor → Run) : copier le résultat dans `sauvegarde_AAAA-MM-JJ.json`, sur l'ordi d'Emma. ⚠️ Jamais sur GitHub : il contient les cours, les présences, les steps privés et la bibliothèque de chacune (profs et élèves), les prénoms et les rôles. Garder les 3 dernières.
 - `sql/10_restauration.sql` : seulement en cas de perte des données. Les tables doivent être vides (le script n'écrase jamais rien) ; coller la sauvegarde à la place de `COLLER_ICI`.
 - Les photos ne sont pas dans la sauvegarde.
-- Après une restauration dans un projet neuf, **ne pas lancer** `12_reprise_bibliotheque.sql` : la bibliothèque est déjà dans la sauvegarde (le relancer y remettrait les steps retirés à la main).
+- Dans un projet neuf : lancer **tous les scripts, 01 à 13, AVANT** la restauration (sinon 12 et 13 feraient leur reprise sur les données restaurées : 13 effacerait les bibliothèques des élèves).
+- Une sauvegarde d'avant le script 13 (version 1) se restaure aussi : editrice devient prof, lectrice devient eleve, et les notes des cours passent dans « notes de cours ».
 - Un rappel arrive le 1er de chaque mois à 18 h 35 (tâche programmée « Rappel sauvegarde Riddim »).
 
 Dans la base, les étiquettes gardent leurs noms techniques (`man`, `gyal`) ; l'appli les affiche « Male » (M) et « Female » (F).
 
-## 🎥 Vidéos (Google Drive d'Emma)
+## 🎥 Vidéos (Google Drive)
 
-- Dossier « Riddim – vidéos » : `Steps` partagé avec les membres de l'appli (Jade en Éditeur), `Cours (privé)` visible seulement par Emma.
+- Dossier « Riddim – vidéos », sur un compte Google dédié à l'appli (à la place du Drive perso d'Emma ; fichiers déplacés par « transfert de propriété », pour garder les mêmes liens).
+- `Steps` et chaque dossier de cours donné : partagés **« Tous les utilisateurs disposant du lien », en Lecteur**. Plus de demandes d'accès à accepter ; le lien n'apparaît dans l'appli qu'aux personnes qui ont accès (lien de la choré : seulement les présentes). Limite : un lien transféré s'ouvre chez n'importe qui.
+- `Cours (privé)` : reste en accès restreint (Emma seule).
 - Règles de rangement dans le document « 📌 Comment ranger les vidéos » du dossier.
-- Un nouveau membre de l'appli → l'ajouter aussi au partage du dossier « Riddim – vidéos ».
 
 Tous les scripts sont rejouables sans erreur.
 

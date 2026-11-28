@@ -3,14 +3,14 @@
 
 // Filtres gardés sur le téléphone
 const filtresSteps = Object.assign(
-  { recherche: "", aTravailler: false, epoques: [], etiquettes: [], sousCategories: [] },
+  { recherche: "", aTravailler: false, epoques: [], etiquettes: [], sousCategories: [], origine: "" },   // origine : "", "cours" ou "prives"
   lireLocal("filtres_steps", {})
 );
 let dernierTirage = null;
 
 function sauverFiltres() {
   ecrireLocal("filtres_steps", { aTravailler: filtresSteps.aTravailler, epoques: filtresSteps.epoques, etiquettes: filtresSteps.etiquettes,
-    sousCategories: filtresSteps.sousCategories });
+    sousCategories: filtresSteps.sousCategories, origine: filtresSteps.origine });
 }
 
 // Steps qui passent la recherche et les filtres
@@ -22,12 +22,15 @@ function sousCategoriesActives() {
   });
 }
 
-// ids : seulement ces steps (ma bibliothèque) ; sinon toute la base
+// ids : seulement ces steps (ma bibliothèque) ; sinon la base commune (sans les steps privés)
 function stepsFiltres(ids = null) {
   const mots = sansAccents(filtresSteps.recherche).split(/\s+/).filter(Boolean);
   const sousCats = sousCategoriesActives();
   return App.donnees.steps.filter((s) => {
     if (ids && !ids.has(s.id)) return false;
+    if (!ids && s.proprietaire) return false;
+    if (ids && filtresSteps.origine === "prives" && !App.estAMoi(s)) return false;
+    if (ids && filtresSteps.origine === "cours" && App.estAMoi(s)) return false;
     if (filtresSteps.aTravailler && App.aEspacePrive()) {
       const p = App.donnees.perso.get(s.id);
       if (!p || !p.a_travailler) return false;
@@ -38,17 +41,27 @@ function stepsFiltres(ids = null) {
     if (mots.length) {
       const c = App.createur(s.createur_id);
       const sc = App.sousCategorie(s.sous_categorie);
-      const texte = sansAccents([s.nom, s.autres_noms, c && c.nom, s.chanson, sc && sc.nom].join(" "));
+      const texte = sansAccents([s.nom, s.autres_noms, c ? c.nom : s.createur_texte, s.chanson, sc && sc.nom].join(" "));
       if (!mots.every((m) => texte.includes(m))) return false;
     }
     return true;
   }).sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 }
 
-function sousTitreStep(s) {
+// Nom du créateur d'un step (ou celui tapé à la main pour un step privé)
+function nomCreateurStep(s) {
   const c = App.createur(s.createur_id);
+  return c ? c.nom : s.createur_texte || "Créateur inconnu";
+}
+
+function sousTitreStep(s) {
   const sc = App.sousCategorie(s.sous_categorie);
-  return [c ? c.nom : "Créateur inconnu", s.epoque ? EPOQUES[s.epoque] : null, sc ? sc.nom : null].filter(Boolean).join(" · ");
+  return [nomCreateurStep(s), s.epoque ? EPOQUES[s.epoque] : null, sc ? sc.nom : null].filter(Boolean).join(" · ");
+}
+
+// Mes cours à moi (les miens, ou les cours donnés où j'étais) : pas ceux des profs qu'Emma voit en plus
+function estMonCours(c) {
+  return c.personne === App.uid || App.donnees.coursEleves.some((ce) => ce.cours_id === c.id && ce.eleve === App.uid);
 }
 
 function pastilleNiveau(niveau) {
@@ -58,7 +71,7 @@ function pastilleNiveau(niveau) {
 // ---------- Ma bibliothèque ----------
 // Cours où j'ai vu chaque step, les plus récents d'abord : step_id → [cours]
 function coursParStep() {
-  const coursParId = new Map(App.donnees.cours.map((c) => [c.id, c]));
+  const coursParId = new Map(App.donnees.cours.filter(estMonCours).map((c) => [c.id, c]));
   const vus = new Map();
   for (const cs of App.donnees.coursSteps) {
     const c = coursParId.get(cs.cours_id);
@@ -70,17 +83,21 @@ function coursParStep() {
   return vus;
 }
 
-// Mes steps : vus dans un de mes cours, ou ajoutés à la main
+// Mes steps : vus dans un de mes cours, ajoutés à la main, ou mes steps privés (seulement ceux que je vois encore)
 function idsMaBiblio(vus = coursParStep()) {
-  const ids = new Set(vus.keys());
-  for (const p of App.donnees.perso.values()) if (p.dans_biblio) ids.add(p.step_id);
+  const visibles = new Set(App.donnees.steps.map((s) => s.id));
+  const ids = new Set([...vus.keys()].filter((id) => visibles.has(id)));
+  for (const p of App.donnees.perso.values()) if (p.dans_biblio && visibles.has(p.step_id)) ids.add(p.step_id);
+  for (const s of App.donnees.steps) if (App.estAMoi(s)) ids.add(s.id);
   return ids;
 }
 
-// « Vu 3× · dernier le 12 nov. », « Vu 1× · le 12 nov. » ou « Ajouté à la main »
+// « Vu 3× · dernier le 12 nov. · cours de Jade », « Vu 1× · le 12 nov. » ou « Ajouté à la main »
 function resumeVus(cours) {
   if (!cours || !cours.length) return "Ajouté à la main";
-  return "Vu " + cours.length + "× · " + (cours.length > 1 ? "dernier le " : "le ") + jourMois(cours[0].jour);
+  const dernier = cours[0];
+  const prof = dernier.type === "donne" && dernier.personne !== App.uid && dernier.prof_texte ? " · cours de " + dernier.prof_texte : "";
+  return "Vu " + cours.length + "× · " + (cours.length > 1 ? "dernier le " : "le ") + jourMois(dernier.jour) + prof;
 }
 
 // Bibliothèque affichée : « ma » ou « commune » (gardée sur le téléphone ; au départ, la mienne si elle n'est pas vide)
@@ -95,6 +112,7 @@ function empreinte(texte) {
 const cleBibliotheque = () => "bibliotheque:" + empreinte(App.email || "");
 function bibliothequeActive(ids) {
   if (!App.aEspacePrive()) return "commune";
+  if (App.estEleve()) return "ma";   // l'élève n'a que sa bibliothèque : tout ce qu'elle voit vient de ses cours
   if (choixPour !== App.email) { choixPour = App.email; choixBibliotheque = lireLocal(cleBibliotheque(), null); }
   // Choix de départ fait une fois par ouverture de l'appli : la liste ne bascule pas toute seule quand on ajoute son premier step
   if (!choixBibliotheque) choixBibliotheque = ids.size ? "ma" : "commune";
@@ -119,7 +137,7 @@ function createursSansStep() {
   if (filtresSteps.aTravailler || sousCategoriesActives().length) return [];
   const etiquettes = filtresSteps.etiquettes;
   const mots = sansAccents(filtresSteps.recherche).split(/\s+/).filter(Boolean);
-  const avecSteps = new Set(App.donnees.steps.map((s) => s.createur_id));
+  const avecSteps = new Set(App.donnees.steps.filter((s) => !s.proprietaire).map((s) => s.createur_id));
   return App.donnees.createurs.filter((c) => {
     if (avecSteps.has(c.id)) return false;
     if (etiquettes.length && !etiquettes.includes(c.etiquette)
@@ -144,8 +162,10 @@ function ouvrirAjout() {
     el("div", { class: "tiroir-titre" }, el("h1", { text: "Ajouter" }),
       el("button", { type: "button", class: "lien-fermer", onclick: App.fermerFeuille }, "Fermer")),
     el("div", { class: "bloc-lignes" },
-      choix("Un step", "Un pas, avec son créateur et son époque", el("span", { class: "signe-ajout", "aria-hidden": "true" }, icone(ICONES.steps, 18, 2.2)),
+      choix("Un step", "Dans la base commune, avec son créateur et son époque", el("span", { class: "signe-ajout", "aria-hidden": "true" }, icone(ICONES.steps, 18, 2.2)),
         () => ouvrirFormulaireStep(null)),
+      choix("Un step à moi", "Privé : personne d'autre ne le voit", el("span", { class: "signe-ajout", "aria-hidden": "true" }, icone(ICONES.cadenas, 16, 2.4)),
+        () => ouvrirFormulaireStep(null, { prive: true })),
       choix("Une personne", "Un danseur ou une danseuse", el("span", { class: "signe-ajout carre", "aria-hidden": "true" }, "P"),
         () => ouvrirFormulaireCreateur(null, "personne", "Steps")),
       choix("Un crew", "Un groupe de danseurs", el("span", { class: "signe-ajout", "aria-hidden": "true" }, "C"),
@@ -157,9 +177,12 @@ function ligneDeStep(s, avecCreateur, biblio) {
   const p = App.aEspacePrive() ? App.donnees.perso.get(s.id) : null;
   const sc = App.sousCategorie(s.sous_categorie);
   const c = App.createur(s.createur_id);
+  const prive = App.estAMoi(s);
   let sous;
-  if (biblio && biblio.ma) {
-    sous = [avecCreateur ? (c ? c.nom : "Créateur inconnu") : null, resumeVus(biblio.vus.get(s.id))].filter(Boolean).join(" · ");
+  if (biblio && biblio.ma && prive) {
+    sous = [avecCreateur ? nomCreateurStep(s) : null, "À moi"].filter(Boolean).join(" · ");
+  } else if (biblio && biblio.ma) {
+    sous = [avecCreateur ? nomCreateurStep(s) : null, resumeVus(biblio.vus.get(s.id))].filter(Boolean).join(" · ");
   } else {
     sous = avecCreateur ? sousTitreStep(s) : [s.epoque ? EPOQUES[s.epoque] : "Époque : ?", sc ? sc.nom : null].filter(Boolean).join(" · ");
   }
@@ -172,6 +195,7 @@ function ligneDeStep(s, avecCreateur, biblio) {
         aTravailler ? el("span", { class: "point-travail", title: "À travailler", "aria-label": "à travailler" }) : null),
       el("span", { class: "ligne-sous", text: sous })),
     biblio && biblio.ma && p && p.niveau ? pastilleNiveau(p.niveau) : null,
+    prive ? el("span", { class: "repere-prive" }, icone(ICONES.cadenas, 11, 2.6), "Privé") : null,
     biblio && !biblio.ma && biblio.ids.has(s.id)
       ? el("span", { class: "repere-biblio", "aria-label": "dans ma bibliothèque" }, icone("M5 12l5 5 9-10", 11, 3), "Ma biblio") : null,
     photo);
@@ -183,13 +207,17 @@ function dessinerSteps(contenu) {
   const ma = bibliothequeActive(ids) === "ma";
   const biblio = { ma, vus, ids };
 
+  // + : Emma et les profs choisissent quoi ajouter ; une élève ajoute directement un step à elle
   const actions = App.peutEcrire()
     ? [el("button", { type: "button", class: "bouton-rond", "aria-label": "Ajouter", onclick: ouvrirAjout }, icone(ICONES.plus, 22, 2.6))]
-    : [];
+    : App.estEleve() && App.peutEcrirePrive()
+      ? [el("button", { type: "button", class: "bouton-rond", "aria-label": "Ajouter un step", onclick: () => ouvrirFormulaireStep(null, { prive: true }) }, icone(ICONES.plus, 22, 2.6))]
+      : [];
   contenu.append(App.decor("bandes"), App.entete({ titre: "Steps", surtitre: "Riddim · Dancehall", grand: true }, ...actions));
 
-  // Commune | Ma bibliothèque
-  if (App.aEspacePrive()) {
+  // Commune | Ma bibliothèque (Emma et les profs) ; une élève a seulement sa bibliothèque
+  if (App.estEleve()) contenu.append(el("h2", { class: "titre-rubrique", text: "Ma bibliothèque" }));
+  else if (App.aEspacePrive()) {
     const changer = (choix) => { choixBibliotheque = choix; ecrireLocal(cleBibliotheque(), choix); App.redessiner(); window.scrollTo(0, 0); };
     contenu.append(el("div", { class: "segments deux choix-rubrique choix-biblio", role: "group", "aria-label": "Bibliothèque" },
       el("button", { type: "button", "aria-pressed": ma ? "false" : "true", onclick: () => changer("commune") }, "Commune"),
@@ -206,6 +234,10 @@ function dessinerSteps(contenu) {
   const pilule = (texte, actif, basculer, classe = "") => el("button", { type: "button", class: "filtre " + classe, "aria-pressed": actif ? "true" : "false",
     onclick: () => { basculer(); sauverFiltres(); App.redessiner(); } }, texte);
   const basculerDans = (liste, valeur) => { const i = liste.indexOf(valeur); if (i >= 0) liste.splice(i, 1); else liste.push(valeur); };
+  if (ma) {   // d'où vient le step : mes cours, ou mes steps à moi
+    filtres.append(pilule("Mes cours", filtresSteps.origine === "cours", () => { filtresSteps.origine = filtresSteps.origine === "cours" ? "" : "cours"; }));
+    filtres.append(pilule("Mes steps", filtresSteps.origine === "prives", () => { filtresSteps.origine = filtresSteps.origine === "prives" ? "" : "prives"; }));
+  }
   if (App.aEspacePrive()) filtres.append(pilule("À travailler", filtresSteps.aTravailler, () => { filtresSteps.aTravailler = !filtresSteps.aTravailler; }));
   for (const [cle, nom] of Object.entries(EPOQUES_COURT)) {
     filtres.append(pilule(nom, filtresSteps.epoques.includes(cle), () => basculerDans(filtresSteps.epoques, cle)));
@@ -241,12 +273,15 @@ function dessinerSteps(contenu) {
   function dessinerListe() {
     const steps = stepsFiltres(ma ? ids : null);
     const sansStep = !ma && triSteps === "createur" ? createursSansStep().length : 0;
-    compte.textContent = pluriel(steps.length, "step") + (sansStep ? " · " + sansStep + " sans step" : "");
+    const aMoi = ma ? steps.filter((s) => App.estAMoi(s)).length : 0;
+    compte.textContent = pluriel(steps.length, "step") + (sansStep ? " · " + sansStep + " sans step" : "") + (aMoi ? " · " + aMoi + " à moi" : "");
     liste.replaceChildren();
     if (ma && !ids.size) {
       liste.append(el("div", { class: "vide" },
         el("p", { text: "Ta bibliothèque est encore vide." }),
-        el("p", { class: "petit", text: "Les steps notés dans tes cours y entrent tout seuls. Tu peux aussi en ajouter depuis la bibliothèque commune (« Ajouter à ma bibliothèque » dans la fiche d'un step)." })));
+        el("p", { class: "petit", text: App.estEleve()
+          ? "Les steps des cours où tu étais y entrent tout seuls, dès que ta prof a noté le cours. Avec le +, ajoute tes propres steps (rien que pour toi)."
+          : "Les steps notés dans tes cours y entrent tout seuls. Tu peux aussi en ajouter depuis la bibliothèque commune (« Ajouter à ma bibliothèque » dans la fiche d'un step)." })));
     } else if (!steps.length && (ma || triSteps === "az" || !createursSansStep().length)) {
       liste.append(el("div", { class: "vide", text: "Aucun step ne correspond." }));
     } else if (triSteps === "az") {
@@ -300,7 +335,7 @@ function ouvrirDe(bibliothequeDepart) {
     const choixNombre = el("div", { class: "choix-nombre", role: "group", "aria-label": "Combien de steps" },
       NOMBRES_DE.map((n) => el("button", { type: "button", "aria-pressed": reglagesDe.nombre === n ? "true" : "false",
         onclick: () => { reglagesDe.nombre = n; reglages(c); } }, String(n))));
-    const choixParmi = App.aEspacePrive() ? el("div", { class: "segments deux choix-rubrique", role: "group", "aria-label": "Parmi" },
+    const choixParmi = App.aEspacePrive() && !App.estEleve() ? el("div", { class: "segments deux choix-rubrique", role: "group", "aria-label": "Parmi" },
       el("button", { type: "button", "aria-pressed": parmi === "ma" ? "true" : "false", disabled: !ids.size, onclick: () => { parmi = "ma"; reglages(c); } }, "Ma bibliothèque"),
       el("button", { type: "button", "aria-pressed": parmi === "commune" ? "true" : "false", onclick: () => { parmi = "commune"; reglages(c); } }, "Commune")) : null;
     const choixEtiquettes = el("div", { class: "filtres", role: "group", "aria-label": "Étiquette" },
@@ -332,7 +367,7 @@ function ouvrirDe(bibliothequeDepart) {
   function resultat(c) {
     const vus = coursParStep();
     const ids = idsMaBiblio(vus);
-    const candidats = App.donnees.steps.filter((s) => (parmi !== "ma" || ids.has(s.id))
+    const candidats = App.donnees.steps.filter((s) => (parmi === "ma" ? ids.has(s.id) : !s.proprietaire)
       && (!reglagesDe.etiquettes.length || reglagesDe.etiquettes.includes(s.etiquette)));
     const precedents = new Set(dernierTirage || []);
     let reste = candidats.filter((s) => !precedents.has(s.id));
@@ -378,11 +413,14 @@ function remplirFicheStep(c, id) {
   if (!s) { c.append(el("div", { class: "feuille-haut" }, App.boutonRetour("Steps")), el("div", { class: "vide", text: "Ce step n'existe plus." })); return; }
   const createur = App.createur(s.createur_id);
 
+  const prive = App.estAMoi(s);
+  const modifiable = prive ? App.peutEcrirePrive() : App.peutEcrire();
   c.append(el("div", { class: "feuille-haut" },
     App.boutonRetour("Steps"),
-    App.peutEcrire() ? el("button", { type: "button", class: "bouton-principal", onclick: () => ouvrirFormulaireStep(s.id) }, "Modifier") : null));
+    modifiable ? el("button", { type: "button", class: "bouton-principal", onclick: () => ouvrirFormulaireStep(s.id, { prive }) }, "Modifier") : null));
 
   c.append(el("h1", { text: s.nom }));
+  if (prive) c.append(el("p", { class: "petit toi-seule" }, icone(ICONES.cadenas, 13, 2.4), "Step à toi : personne d'autre ne le voit"));
   if (s.autres_noms) c.append(el("p", { class: "sous-titre", text: "aussi appelé : " + s.autres_noms }));
 
   const puces = el("div", { class: "puces" });
@@ -400,7 +438,7 @@ function remplirFicheStep(c, id) {
     createur ? avatar(createur) : lettre(null),
     el("span", { class: "ligne-texte" },
       el("span", { class: "petit", text: "Créé par" }),
-      el("span", { class: "ligne-titre", text: createur ? createur.nom : "Inconnu" }),
+      el("span", { class: "ligne-titre", text: createur ? createur.nom : s.createur_texte || "Inconnu" }),
       createur ? el("span", { class: "petit", text: createur.type === "crew" ? "Crew" : "Personne" }) : null),
     createur ? icone(ICONES.chevron, 18, 2.4) : null));
 
@@ -418,7 +456,7 @@ function remplirFicheStep(c, id) {
     c.append(el("a", { class: "lien-video", href: l, target: "_blank", rel: "noopener noreferrer" }, icone(ICONES.lien, 18, 2), hote));
   }
 
-  if (s.note_attribution || s.sources) {
+  if ((s.note_attribution || s.sources) && !App.estEleve()) {   // les élèves n'ont pas les sources
     c.append(el("div", { class: "bloc" },
       el("h2", { text: "Sources" }),
       s.note_attribution ? el("p", { text: s.note_attribution }) : null,
@@ -558,10 +596,12 @@ async function sauverPerso(stepId, champs) {
 }
 
 // ---------- Formulaire (nouveau step ou modification) ----------
-function ouvrirFormulaireStep(id) {
+// options.prive : step à moi (personne d'autre ne le voit) ; une élève n'ajoute que des steps privés
+function ouvrirFormulaireStep(id, options = {}) {
   const s = id ? App.donnees.steps.find((x) => x.id === id) : null;
   if (id && !s) { message("Ce step n'existe plus.", true); return; }
   const dateOuverture = s ? s.modifie_le : null;
+  const prive = s ? App.estAMoi(s) : !!options.prive || App.estEleve();
 
   App.ouvrirFeuille((c) => {
     const f = el("form", { class: "formulaire", novalidate: true });
@@ -571,14 +611,22 @@ function ouvrirFormulaireStep(id) {
     const autres = el("input", { type: "text", maxlength: "200", value: s ? s.autres_noms || "" : "", placeholder: "Séparés par des virgules" });
 
     const choixCreateur = el("select", { "aria-label": "Créateur" });
+    // Step privé : la liste ne contient que les créateurs que je vois, plus « Autre » (nom tapé à la main)
+    const AUTRE = "autre";
+    const createurTexte = el("input", { type: "text", maxlength: "80", "aria-label": "Nom du créateur", placeholder: "Son nom",
+      value: s ? s.createur_texte || "" : "" });
+    const zoneTexte = el("label", {}, "Nom du créateur", createurTexte);
     function remplirCreateurs(choisi) {
       choixCreateur.replaceChildren(el("option", { value: "", text: "— Inconnu —" }));
       for (const cr of [...App.donnees.createurs].sort((a, b) => a.nom.localeCompare(b.nom, "fr"))) {
         choixCreateur.append(el("option", { value: String(cr.id), text: cr.nom + (cr.type === "crew" ? " (crew)" : ""), selected: cr.id === choisi }));
       }
+      if (prive) choixCreateur.append(el("option", { value: AUTRE, text: "Autre (pas dans la liste)", selected: choisi === AUTRE }));
+      zoneTexte.hidden = choixCreateur.value !== AUTRE;
     }
-    remplirCreateurs(s ? s.createur_id : null);
-    const nouveauCreateur = el("button", { type: "button", class: "bouton-secondaire",
+    remplirCreateurs(s ? (s.createur_id || (s.createur_texte ? AUTRE : null)) : null);
+    choixCreateur.addEventListener("change", () => { zoneTexte.hidden = choixCreateur.value !== AUTRE; });
+    const nouveauCreateur = prive ? null : el("button", { type: "button", class: "bouton-secondaire",
       onclick: () => ouvrirCreateurRapide((nouvelId) => remplirCreateurs(nouvelId)) }, "+ Nouveau créateur");
 
     const choixEpoque = el("select", { "aria-label": "Époque" },
@@ -618,11 +666,12 @@ function ouvrirFormulaireStep(id) {
     c.append(
       el("div", { class: "feuille-haut" }, App.boutonRetour("Annuler")),
       el("h1", { text: s ? "Modifier le step" : "Nouveau step" }),
+      prive ? el("p", { class: "petit toi-seule" }, icone(ICONES.cadenas, 13, 2.4), "Rien que pour toi : personne d'autre ne le voit, profs comprises.") : null,
       f);
-    f.append(
+    f.append(...[
       el("label", {}, "Nom *", nom),
       el("label", {}, "Autres noms ou orthographes", autres),
-      el("label", {}, "Créé par", choixCreateur), el("div", { class: "ligne-boutons" }, nouveauCreateur),
+      el("label", {}, "Créé par", choixCreateur), prive ? zoneTexte : el("div", { class: "ligne-boutons" }, nouveauCreateur),
       el("label", {}, "Époque", choixEpoque),
       el("div", { class: "formulaire" }, el("span", { class: "aide", text: "Female, male ou neutre" }), segEtiquette),
       zoneSousCat,
@@ -630,13 +679,13 @@ function ouvrirFormulaireStep(id) {
       el("label", {}, "Décomposition", decomposition),
       el("label", {}, "Chanson ou riddim", chanson),
       el("label", {}, "Liens vidéo", liens, el("span", { class: "aide", text: "Instagram, YouTube, Drive… un par ligne, commençant par https://" })),
-      el("label", {}, "Note sur l'attribution", note),
-      el("label", {}, "Sources", sources),
-      el("label", { class: "interrupteur" }, "À vérifier", aVerifier),
+      prive ? null : el("label", {}, "Note sur l'attribution", note),
+      prive ? null : el("label", {}, "Sources", sources),
+      prive ? null : el("label", { class: "interrupteur" }, "À vérifier", aVerifier),
       zoneErreur,
-      el("div", { class: "ligne-boutons" }, enregistrer));
+      el("div", { class: "ligne-boutons" }, enregistrer)].filter(Boolean));
 
-    if (s && App.estAdmin()) f.append(boutonSupprimerStep(s));
+    if (s && (prive || App.estAdmin())) f.append(boutonSupprimerStep(s));
 
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -653,13 +702,16 @@ function ouvrirFormulaireStep(id) {
         valeurAnnee = Number(annee.value);
         if (!Number.isInteger(valeurAnnee) || valeurAnnee < 1950 || valeurAnnee > 2100) { zoneErreur.textContent = "L'année doit être entre 1950 et 2100."; return; }
       }
-      const doublon = App.donnees.steps.find((x) => x.id !== (s && s.id) && sansAccents(x.nom) === sansAccents(valeurNom));
+      // Noms uniques parmi les steps communs, et parmi mes steps privés (un step privé peut porter le nom d'un commun)
+      if (prive && choixCreateur.value === AUTRE && !createurTexte.value.trim()) { zoneErreur.textContent = "Tape le nom du créateur, ou choisis « Inconnu »."; return; }
+      const doublon = App.donnees.steps.find((x) => x.id !== (s && s.id) && !!x.proprietaire === prive && sansAccents(x.nom) === sansAccents(valeurNom));
       if (doublon) { zoneErreur.textContent = "Un step s'appelle déjà « " + doublon.nom + " »."; return; }
 
       const valeurs = {
         nom: valeurNom,
         autres_noms: autres.value.trim() || null,
-        createur_id: choixCreateur.value ? Number(choixCreateur.value) : null,
+        createur_id: choixCreateur.value && choixCreateur.value !== AUTRE ? Number(choixCreateur.value) : null,
+        createur_texte: prive && choixCreateur.value === AUTRE ? createurTexte.value.trim() || null : null,
         epoque: choixEpoque.value || null,
         etiquette,
         sous_categorie: sousCategorie,
@@ -686,7 +738,7 @@ function ouvrirFormulaireStep(id) {
             return;
           }
         } else {
-          const { data, error } = await App.client.from("steps").insert(valeurs).select("id").single();
+          const { data, error } = await App.client.from("steps").insert(prive ? { ...valeurs, proprietaire: App.uid } : valeurs).select("id").single();
           if (error) throw error;
           nouvelId = data.id;
         }
@@ -703,7 +755,7 @@ function ouvrirFormulaireStep(id) {
   });
 }
 
-// Suppression en deux appuis (Emma seulement)
+// Suppression en deux appuis (Emma pour un step commun ; chacune pour ses steps privés)
 function boutonSupprimerStep(s) {
   let confirme = false;
   const bouton = el("button", { type: "button", class: "bouton-danger" }, "Supprimer ce step");

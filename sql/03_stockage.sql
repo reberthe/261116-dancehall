@@ -1,19 +1,19 @@
 -- 03_stockage.sql
 -- Dossier fermé « photos » pour les photos de profil des créateurs. À lancer après 02_securite.sql. Rejouable.
 -- Une photo par créateur : createurs/<identifiant>.jpg (JPEG réduit à 400 × 400 par l'appli, 1 Mo au plus).
--- Remplacer une photo écrase l'ancienne : Jade n'a donc jamais besoin du droit de supprimer.
+-- Remplacer une photo écrase l'ancienne : les profs n'ont donc jamais besoin du droit de supprimer.
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('photos', 'photos', false, 1048576, array['image/jpeg'])
 on conflict (id) do update
   set public = false, file_size_limit = 1048576, allowed_mime_types = array['image/jpeg'];
 
--- Tout membre connecté voit les photos
+-- Emma et les profs voient toutes les photos (les élèves : celles des créateurs partagés, script 13)
 drop policy if exists "photos lecture" on storage.objects;
 create policy "photos lecture" on storage.objects for select to authenticated
-  using (bucket_id = 'photos' and (select prive.est_membre()));
+  using (bucket_id = 'photos' and (select prive.est_editrice()));
 
--- Emma et Jade ajoutent et remplacent, seulement au bon endroit
+-- Emma et les profs ajoutent et remplacent, seulement au bon endroit
 drop policy if exists "photos ajout" on storage.objects;
 create policy "photos ajout" on storage.objects for insert to authenticated
   with check (bucket_id = 'photos' and (select prive.est_editrice()) and name ~ '^createurs/[0-9]+\.jpg$');

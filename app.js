@@ -3,7 +3,8 @@
 
 const App = {
   client: null,
-  profil: null,                 // { role, prenom } de la personne connectée
+  profil: null,                 // { role, prenom } de la personne connectée (admin, prof ou eleve)
+  uid: null,                    // identifiant du compte connecté (steps privés)
   email: "",                    // e-mail du compte connecté (affiché dans le profil)
   donnees: donneesVides(),
   photos: new Map(),            // "chemin|modifie_le" → { url, expire } (liens signés, valables 1 h)
@@ -26,8 +27,12 @@ function donneesVides() {
     lexique: [],
     histoire: [],
     histoireCreateurs: [],      // créateurs concernés par une fiche d'histoire
-    cours: [],                  // mes cours (Emma et Jade, chacune les siens)
-    coursSteps: [],             // steps vus dans mes cours
+    cours: [],                  // mes cours + les cours donnés où j'étais (+ pour Emma, les cours donnés des profs)
+    coursSteps: [],             // steps de ces cours
+    coursEleves: [],            // présences : celles de mes cours donnés, ou ma propre ligne
+    coursCreateurs: [],         // créateurs abordés dans ces cours
+    notesCours: new Map(),      // cours_id → mes notes sur ce cours
+    membresListe: [],           // { id, prenom, role } : pour cocher les présences (Emma et les profs)
     perso: new Map(),           // step_id → ligne de perso_steps (partie privée)
     modifs: new Map(),          // "table:id" → { prenom, modifie_le } (Emma et Jade seulement)
   };
@@ -169,8 +174,12 @@ function erreurLisible(erreur) {
   return "Erreur : " + ((erreur && erreur.message) || "inconnue");
 }
 
-App.estEditrice = () => !!App.profil && (App.profil.role === "admin" || App.profil.role === "editrice");
+// Rôles : admin (Emma), prof, eleve. « Éditrice » = admin ou prof : voit et enrichit toute la base commune.
+App.estEditrice = () => !!App.profil && (App.profil.role === "admin" || App.profil.role === "prof");
 App.estAdmin = () => !!App.profil && App.profil.role === "admin";
+App.estEleve = () => !!App.profil && App.profil.role === "eleve";
+App.estAMoi = (step) => !!step && !!step.proprietaire && step.proprietaire === App.uid;   // step privé de la personne connectée
+App.prenomMembre = (id) => { const m = App.donnees.membresListe.find((x) => x.id === id); return m ? m.prenom : null; };
 App.peutEcrire = () => App.estEditrice() && !App.horsLigne;   // base commune : boutons d'ajout et de modification
 // Espace privé (Ma bibliothèque, cours) : chaque membre, copines comprises, a le sien (script 11)
 App.aEspacePrive = () => !!App.profil;
@@ -298,14 +307,22 @@ App.chargerTout = async function () {
   App.donnees.lieux = lieux;
   App.donnees.membres = membres;
   // Espace privé de la personne connectée (la base ne renvoie que ses lignes)
-  const [perso, cours, coursSteps, modifs] = await Promise.all([
+  const [perso, cours, coursSteps, coursEleves, coursCreateurs, notesCours, modifs, membresListe] = await Promise.all([
     toutLire("perso_steps", COLONNES_PERSO),
-    toutLire("cours", "id, jour, prof_texte, prof_createur_id, salle, lien_chore, notes, modifie_le", "id"),
+    toutLire("cours", "id, personne, type, titre, jour, prof_texte, prof_createur_id, salle, lien_chore, modifie_le", "id"),
     toutLire("cours_steps", "id, cours_id, step_id, nom_step", "id"),
-    App.estEditrice() ? toutLire("modifications", "table_nom, fiche_id, prenom, modifie_le") : [],   // « modifié par » : Emma et Jade
+    toutLire("cours_eleves", "cours_id, eleve"),
+    toutLire("cours_createurs", "cours_id, createur_id"),
+    toutLire("notes_cours", "cours_id, notes, modifie_le"),
+    App.estEditrice() ? toutLire("modifications", "table_nom, fiche_id, prenom, modifie_le") : [],   // « modifié par » : Emma et les profs
+    App.estEditrice() ? App.client.rpc("liste_membres").then(({ data, error }) => { if (error) throw error; return data || []; }) : [],
   ]);
   App.donnees.cours = cours;
   App.donnees.coursSteps = coursSteps;
+  App.donnees.coursEleves = coursEleves;
+  App.donnees.coursCreateurs = coursCreateurs;
+  App.donnees.notesCours = new Map(notesCours.map((n) => [n.cours_id, n]));
+  App.donnees.membresListe = membresListe;
   App.donnees.perso = new Map(perso.map((p) => [p.step_id, p]));
   App.donnees.modifs = new Map(modifs.map((m) => [m.table_nom + ":" + m.fiche_id, m]));
   App.derniereLecture = Date.now();
@@ -318,13 +335,20 @@ App.chargerTout = async function () {
 const CLE_COPIE = "copie";
 App.sauverCopie = function () {
   const d = App.donnees;
-  ecrireLocal(CLE_COPIE, { version: 1, le: new Date().toISOString(), profil: App.profil, email: App.email,
-    donnees: { ...d, perso: [...d.perso.values()], modifs: [...d.modifs.values()] } });
+  ecrireLocal(CLE_COPIE, { version: 2, le: new Date().toISOString(), profil: App.profil, email: App.email, uid: App.uid,
+    donnees: { ...d, perso: [...d.perso.values()], modifs: [...d.modifs.values()], notesCours: [...d.notesCours.values()] } });
 };
 App.lireCopie = function () {
   const c = lireLocal(CLE_COPIE, null);
-  return c && c.version === 1 && c.profil && c.donnees ? c : null;
+  return c && c.version === 2 && c.profil && c.donnees ? c : null;   // version 1 (avant 5a) : ignorée
 };
+// Nom court de l'appareil, pour la liste d'Emma (« iPhone », « Android », « Ordinateur »)
+function nomAppareil() {
+  const ua = navigator.userAgent;
+  const type = /iPhone|iPod/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : "Ordinateur";
+  const installee = window.matchMedia && window.matchMedia("(display-mode: standalone)").matches;
+  return type + (installee ? " (appli)" : " (navigateur)");
+}
 function effacerCopie() {
   try { localStorage.removeItem("dh_" + CLE_COPIE); } catch (e) { /* tant pis */ }
 }
@@ -437,7 +461,8 @@ function tricolore() {
 
 App.menuProfil = function () {
   App.ouvrirFeuille((c) => {
-    const roles = { admin: "Tout (ajouter, modifier, supprimer)", editrice: "Ajouter et modifier", lectrice: "Lecture seule" };
+    const roles = { admin: "Tout (ajouter, modifier, supprimer)", prof: "Prof : toute la base, ajouter et modifier, donner des cours",
+      eleve: "Élève : les steps de tes cours, et tes steps à toi" };
     c.append(
       el("div", { class: "feuille-haut" }, App.boutonRetour("Retour")),
       el("h1", { text: App.profil.prenom }),
@@ -459,7 +484,7 @@ App.enregistrerOnglet("savoir", { titre: "Savoir", icone: ICONES.savoir, dessine
 
 // ---------- Connexion ----------
 function montrer(ecran) {
-  for (const id of ["ecran-connexion", "ecran-sans-acces", "appli"]) document.getElementById(id).hidden = id !== ecran;
+  for (const id of ["ecran-connexion", "ecran-sans-acces", "ecran-appareils", "appli"]) document.getElementById(id).hidden = id !== ecran;
 }
 
 App.entrer = async function () {
@@ -472,6 +497,14 @@ App.entrer = async function () {
   if (!App.profil) { effacerCopie(); montrer("ecran-sans-acces"); return; }
   const { data: s } = await App.client.auth.getSession();
   App.email = s && s.session && s.session.user ? s.session.user.email || "" : "";
+  App.uid = s && s.session && s.session.user ? s.session.user.id : null;
+  // Limite d'appareils (sql/14) : cet appareil doit être enregistré, sinon la base ne montre rien
+  const { data: appareil, error: errAppareil } = await App.client.rpc("enregistrer_appareil", { nom_appareil: nomAppareil() });
+  if (errAppareil) {
+    if (estErreurReseau(errAppareil) && App.lireCopie()) { App.entrerHorsLigne(); return; }
+    message(erreurLisible(errAppareil), true); montrer("ecran-connexion"); return;
+  }
+  if (appareil === "plein") { effacerCopie(); montrer("ecran-appareils"); return; }
   try {
     await App.chargerTout();
     App.changerHorsLigne(false);
@@ -491,9 +524,11 @@ App.entrerHorsLigne = function () {
   const c = App.lireCopie();
   App.profil = c.profil;
   App.email = c.email || "";
+  App.uid = c.uid || null;
   App.donnees = { ...donneesVides(), ...c.donnees,
     perso: new Map((c.donnees.perso || []).map((p) => [p.step_id, p])),
-    modifs: new Map((c.donnees.modifs || []).map((m) => [m.table_nom + ":" + m.fiche_id, m])) };
+    modifs: new Map((c.donnees.modifs || []).map((m) => [m.table_nom + ":" + m.fiche_id, m])),
+    notesCours: new Map((c.donnees.notesCours || []).map((n) => [n.cours_id, n])) };
   App.photos = new Map();
   App.changerHorsLigne(true);
   const memorise = lireLocal("onglet", "steps");
@@ -557,11 +592,13 @@ App.enregistrerServiceWorker = async function () {
 App.deconnecter = async function () {
   App.fermerToutesLesFeuilles();
   effacerCopie();
+  try { await App.client.rpc("liberer_appareil"); } catch (e) { /* hors connexion : la place se libère quand Supabase oublie la session */ }
   await App.client.auth.signOut({ scope: "local" });   // ce téléphone seulement
   if (App.quandOnQuitte) { App.quandOnQuitte(); App.quandOnQuitte = null; }
   document.getElementById("contenu").replaceChildren();
   App.profil = null;
   App.email = "";
+  App.uid = null;
   App.donnees = donneesVides();
   App.photos = new Map();
   App.changerHorsLigne(false);
@@ -594,6 +631,7 @@ App.demarrer = async function () {
     await App.entrer();
   });
   document.getElementById("bouton-deconnexion-sans-acces").addEventListener("click", App.deconnecter);
+  document.getElementById("bouton-deconnexion-appareils").addEventListener("click", App.deconnecter);
 
   // En revenant sur l'appli après un moment, on relit les données (Jade a pu modifier entre-temps)
   document.addEventListener("visibilitychange", async () => {
