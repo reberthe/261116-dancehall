@@ -1,6 +1,6 @@
 -- 04_test_securite.sql
 -- Test des règles d'accès (version profs et élèves, script 13), en se faisant passer pour chaque compte.
--- À lancer dans Supabase → SQL Editor, après 13_profs_eleves.sql, 14_appareils.sql, 15_acces_steps.sql et donnees/01_membres.sql.
+-- À lancer dans Supabase → SQL Editor, après 13_profs_eleves.sql, 14_appareils.sql, 15_acces_steps.sql, 18_programme_validation.sql et donnees/01_membres.sql.
 -- Il faut : 1 admin, 2 profs et 2 élèves dans prive.membres (les comptes réels servent ; seules des lignes « __test__ » sont créées).
 -- Rejouable : les lignes de test sont supprimées à la fin. Résultat attendu : toutes les lignes avec ok = true.
 
@@ -19,6 +19,7 @@ declare
   noms text[] := '{}'; comptes text[] := '{}'; oks boolean[] := '{}';
   id_crew bigint; id_pers bigint; id_autre bigint; id_step_a bigint; id_step_b bigint; id_prive_e1 bigint;
   id_lex bigint; id_hist bigint; id_cours_donne bigint; id_journal_a bigint; id_cours_2 bigint; id_tmp bigint;
+  id_propose bigint; id_propose2 bigint; id_prive_emma bigint;
   s_prof_a uuid := gen_random_uuid(); s_prof_b uuid := gen_random_uuid(); s_eleve1 uuid := gen_random_uuid(); s_eleve2 uuid := gen_random_uuid();
   nb int; ok boolean; txt text;
 begin
@@ -42,6 +43,7 @@ begin
   insert into public.steps (nom, createur_id, cree_par) values ('__test__ step A', id_crew, emma) returning id into id_step_a;
   insert into public.steps (nom, createur_id, cree_par) values ('__test__ step B', id_autre, emma) returning id into id_step_b;
   insert into public.steps (nom, proprietaire) values ('__test__ privé E1', eleve1) returning id into id_prive_e1;
+  insert into public.steps (nom, proprietaire) values ('__test__ privé Emma', emma) returning id into id_prive_emma;
   insert into public.lexique (terme, definition, cree_par) values ('__test__ terme', 'définition', emma) returning id into id_lex;
   insert into public.histoire (titre, texte, cree_par) values ('__test__ histoire', 'texte', emma) returning id into id_hist;
   insert into public.histoire_createurs values (id_hist, id_crew), (id_hist, id_autre);
@@ -62,7 +64,7 @@ begin
   set local role authenticated;
   select count(*) into nb from public.steps where nom like '__test__%' and proprietaire is null; ok := (nb = 2);
   comptes := comptes || text 'Emma'; noms := noms || text 'voit les 2 steps communs de test'; oks := oks || ok;
-  select count(*) into nb from public.steps where nom like '__test__%' and proprietaire is not null; ok := (nb = 0);
+  select count(*) into nb from public.steps where nom like '__test__%' and proprietaire is not null and proprietaire <> emma; ok := (nb = 0);
   comptes := comptes || text 'Emma'; noms := noms || text 'ne voit pas le step privé d''une élève'; oks := oks || ok;
   begin insert into public.steps (nom) values ('__test__ step Emma'); ok := true; exception when others then ok := false; end;
   comptes := comptes || text 'Emma'; noms := noms || text 'ajoute un step'; oks := oks || ok;
@@ -352,6 +354,80 @@ begin
   set local role authenticated;
   select count(*) into nb from public.cours where id = id_cours_donne; ok := (nb = 0);
   comptes := comptes || text 'Prof B'; noms := noms || text 'ne voit plus le cours de la prof A'; oks := oks || ok;
+
+  reset role;
+  -- =================== COURS À VALIDER : Emma envoie deux cours suivis à la prof A (script 18) ===================
+  perform set_config('request.jwt.claim.sub', emma::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', emma, 'role', 'authenticated', 'session_id', gen_random_uuid())::text, true);
+  set local role authenticated;
+  insert into public.cours (jour, titre, programme, proposee_a) values (current_date, '__test__ proposé', '__test__ DCS', prof_a) returning id, proposee_a::text into id_propose, txt; ok := (txt = prof_a::text);
+  comptes := comptes || text 'Emma'; noms := noms || text 'note un cours suivi avec la prof A : il lui est envoyé'; oks := oks || ok;
+  begin insert into public.cours_steps (cours_id, step_id) values (id_propose, id_step_a), (id_propose, id_prive_emma); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Emma'; noms := noms || text 'y met un step commun et un de ses steps privés'; oks := oks || ok;
+  begin insert into public.notes_cours (cours_id, notes) values (id_propose, '__test__ note Emma'); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Emma'; noms := noms || text 'y écrit ses notes'; oks := oks || ok;
+  insert into public.cours (jour, titre, proposee_a) values (current_date, '__test__ proposé 2', prof_a) returning id, proposee_a::text into id_propose2, txt; ok := (txt = prof_a::text);
+  comptes := comptes || text 'Emma'; noms := noms || text 'envoie un 2e cours à la prof A'; oks := oks || ok;
+  insert into public.cours (jour, titre, proposee_a) values (current_date, '__test__ proposé élève', eleve1) returning proposee_a::text into txt; ok := txt is null;
+  comptes := comptes || text 'Emma'; noms := noms || text 'ne peut pas envoyer un cours à une élève (la base l''enlève)'; oks := oks || ok;
+
+  reset role;
+  -- =================== COURS À VALIDER : prof B ===================
+  perform set_config('request.jwt.claim.sub', prof_b::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_b, 'role', 'authenticated', 'session_id', s_prof_b)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.cours where id in (id_propose, id_propose2); ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne voit pas les cours envoyés à la prof A'; oks := oks || ok;
+  begin perform public.valider_cours(id_propose); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas les valider'; oks := oks || ok;
+  begin perform public.refuser_cours(id_propose2); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas répondre « Pas mon cours »'; oks := oks || ok;
+  insert into public.cours (jour, titre, proposee_a) values (current_date, '__test__ proposé par B', prof_a) returning proposee_a::text into txt; ok := txt is null;
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas envoyer un cours à la prof A (la base l''enlève)'; oks := oks || ok;
+
+  reset role;
+  -- =================== COURS À VALIDER : élève 1 ===================
+  perform set_config('request.jwt.claim.sub', eleve1::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', eleve1, 'role', 'authenticated', 'session_id', s_eleve1)::text, true);
+  set local role authenticated;
+  insert into public.cours (jour, titre, proposee_a) values (current_date, '__test__ proposé par E1', prof_a) returning proposee_a::text into txt; ok := txt is null;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas envoyer un cours à la prof A (la base l''enlève)'; oks := oks || ok;
+  begin perform public.valider_cours(id_propose); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Élève 1'; noms := noms || text 'ne peut pas valider un cours'; oks := oks || ok;
+
+  reset role;
+  -- =================== COURS À VALIDER : prof A ===================
+  perform set_config('request.jwt.claim.sub', prof_a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_a, 'role', 'authenticated', 'session_id', s_prof_a)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.cours where id in (id_propose, id_propose2); ok := (nb = 2);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'voit les 2 cours qu''Emma lui a envoyés'; oks := oks || ok;
+  select count(*) into nb from public.cours_steps where cours_id = id_propose; ok := (nb = 1);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'voit le step commun du cours, pas le step privé d''Emma'; oks := oks || ok;
+  select count(*) into nb from public.notes_cours where cours_id = id_propose; ok := (nb = 0);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ne voit pas les notes d''Emma'; oks := oks || ok;
+  update public.cours set salle = 'x' where id = id_propose; get diagnostics nb = row_count; ok := (nb = 0);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ne peut pas modifier le cours avant de le valider'; oks := oks || ok;
+  begin perform public.valider_cours(id_propose); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'valide le 1er cours'; oks := oks || ok;
+  select id, programme into id_tmp, txt from public.cours where titre = '__test__ proposé' and type = 'donne' and personne = prof_a; select count(*) into nb from public.cours_steps where cours_id = id_tmp; ok := id_tmp is not null and txt = '__test__ DCS' and nb = 1; select count(*) into nb from public.cours_eleves where cours_id = id_tmp and eleve = emma; ok := ok and nb = 1;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'il devient son cours donné (programme gardé), sans le step privé, Emma présente'; oks := oks || ok;
+  select count(*) into nb from public.cours where id = id_propose; ok := (nb = 0);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'l''ancien cours suivi d''Emma n''existe plus'; oks := oks || ok;
+  begin perform public.refuser_cours(id_propose2); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'répond « Pas mon cours » au 2e'; oks := oks || ok;
+  select count(*) into nb from public.cours where id = id_propose2; ok := (nb = 0); begin perform public.valider_cours(id_propose2); ok := false; exception when others then ok := ok and true; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ne le voit plus et ne peut plus le valider'; oks := oks || ok;
+
+  reset role;
+  -- =================== COURS À VALIDER : Emma après les réponses ===================
+  perform set_config('request.jwt.claim.sub', emma::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', emma, 'role', 'authenticated', 'session_id', gen_random_uuid())::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.notes_cours n join public.cours c on c.id = n.cours_id where c.titre = '__test__ proposé' and c.type = 'donne' and n.personne = emma; ok := (nb = 1);
+  comptes := comptes || text 'Emma'; noms := noms || text 'retrouve ses notes sur le cours validé'; oks := oks || ok;
+  select count(*) into nb from public.cours where id = id_propose2 and personne = emma and proposition_refusee and proposee_a is null; ok := (nb = 1);
+  comptes := comptes || text 'Emma'; noms := noms || text 'garde le 2e cours, marqué « Pas mon cours »'; oks := oks || ok;
 
   reset role;
   -- =================== APPAREILS : élève 2 sur un appareil non enregistré ===================

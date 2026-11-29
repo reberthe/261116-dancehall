@@ -56,7 +56,7 @@ begin
       jsonb_populate_record(null::public.perso_steps, '{"dans_biblio": false, "a_travailler": false}'::jsonb || x) p
     where exists (select 1 from public.steps s where s.id = p.step_id);
   insert into public.cours overriding system value
-    select c.* from jsonb_array_elements(d->'cours') x, jsonb_populate_record(null::public.cours, '{"type": "perso"}'::jsonb || x) c;
+    select c.* from jsonb_array_elements(d->'cours') x, jsonb_populate_record(null::public.cours, '{"type": "perso", "proposition_refusee": false}'::jsonb || x) c;
   insert into public.cours_steps overriding system value
     select c.* from jsonb_populate_recordset(null::public.cours_steps, d->'cours_steps') c
     where c.step_id is null or exists (select 1 from public.steps s where s.id = c.step_id);
