@@ -308,7 +308,7 @@ App.chargerTout = async function () {
   // Espace privé de la personne connectée (la base ne renvoie que ses lignes)
   const [perso, cours, coursSteps, coursEleves, coursCreateurs, notesCours, accesSteps, modifs, membresListe] = await Promise.all([
     toutLire("perso_steps", COLONNES_PERSO),
-    toutLire("cours", "id, personne, type, titre, jour, prof_texte, prof_createur_id, salle, lien_chore, modifie_le", "id"),
+    toutLire("cours", "id, personne, type, titre, programme, jour, prof_texte, prof_createur_id, salle, lien_chore, proposee_a, proposition_refusee, modifie_le", "id"),
     toutLire("cours_steps", "id, cours_id, step_id, nom_step", "id"),
     toutLire("cours_eleves", "cours_id, eleve"),
     toutLire("cours_createurs", "cours_id, createur_id"),
@@ -497,6 +497,7 @@ const AIDE = {
     ["La base commune", "Steps → « Commune » : toute la base. Le + ajoute un step, un step à toi (privé), une personne ou un crew (avec ses steps)."],
     ["Donner un cours", "Cours → + → « Cours donné » : coche les élèves présentes, les steps partagés et les créateurs abordés. Elles les voient tout de suite. Décocher une élève lui retire l'accès."],
     ["Donner accès sans cours", "Fiche d'un step → « Donner accès » : coche des élèves. Tu ne retires que les accès que tu as donnés."],
+    ["Cours à valider", "Quand Emma note un cours que tu as donné, il arrive dans Cours → Cours donnés → « À valider ». « Valider » l'ajoute à tes cours donnés ; « Pas mon cours » le laisse à Emma."],
     ["Ce que tu ne fais pas", "Supprimer une fiche (step, créateur, lieu…) : demande à Emma. Tu ne vois pas les cours des autres profs."],
     ...AIDE_COMMUNE,
     ["Tes appareils", "3 au maximum. Pour changer de téléphone, déconnecte-toi d'abord de l'ancien."],
@@ -504,6 +505,7 @@ const AIDE = {
   admin: [
     ["Tout comme une prof", "Base commune, cours donnés, « Donner accès », steps à toi."],
     ["En plus", "Supprimer les fiches, voir et gérer les cours donnés de toutes les profs, retirer n'importe quel accès."],
+    ["Encoder les cours d'une prof", "Note un cours suivi avec son prénom comme prof : il lui est envoyé (« En attente de… »). Quand elle le valide, il devient son cours donné et tu y es cochée présente."],
     ["Comptes et appareils", "Nouvelle personne, rôle, appareil à libérer, sauvegarde du mois : tout est expliqué dans le README (Supabase → SQL Editor)."],
     ...AIDE_COMMUNE,
   ],

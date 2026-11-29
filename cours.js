@@ -64,14 +64,37 @@ const cleRubriqueCours = () => "rubrique_cours:" + empreinte(App.email || "");
 const rubriqueCours = () => (App.estEditrice() ? (lireLocal(cleRubriqueCours(), "donnes") === "suivis" ? "suivis" : "donnes") : null);
 // Un cours donné où j'étais présente (cours d'une autre prof) compte comme un cours suivi
 const jEtaisLa = (c) => estDonne(c) && !estAMoiCours(c) && App.donnees.coursEleves.some((ce) => ce.cours_id === c.id && ce.eleve === App.uid);
-const dansRubrique = (c, rubrique) => !rubrique || (rubrique === "donnes") === (estDonne(c) && !jEtaisLa(c));
+// Un cours suivi d'Emma qu'une prof doit valider (5g) : il n'est que dans le bloc « À valider » de cette prof
+const aValiderParMoi = (c) => c.proposee_a === App.uid && c.personne !== App.uid;
+const dansRubrique = (c, rubrique) => !aValiderParMoi(c) && (!rubrique || (rubrique === "donnes") === (estDonne(c) && !jEtaisLa(c)));
+
+// Prof de l'appli dont le prénom est le nom tapé (sans accents ni majuscules). Seule Emma peut envoyer un cours à une prof.
+function profParNom(texte) {
+  const cle = sansAccents(texte.trim());
+  if (!cle || !App.estAdmin()) return null;
+  return App.donnees.membresListe.find((m) => m.role === "prof" && sansAccents(m.prenom) === cle) || null;
+}
+
+// Programmes qui reviennent (au moins 2 cours) : proposés en suggestions et en filtres
+function programmesFrequents(min = 2) {
+  const compte = new Map();
+  for (const c of App.donnees.cours) {
+    if (!c.programme) continue;
+    const cle = sansAccents(c.programme);
+    const x = compte.get(cle) || { nom: c.programme, n: 0 };
+    x.n++; compte.set(cle, x);
+  }
+  return [...compte.values()].filter((x) => x.n >= min).sort((a, b) => b.n - a.n || a.nom.localeCompare(b.nom, "fr")).map((x) => x.nom);
+}
+let filtreProgramme = null;   // un programme choisi dans les filtres (ou aucun)
 
 function coursFiltres() {
   const mots = sansAccents(rechercheCours).split(/\s+/).filter(Boolean);
   const rubrique = rubriqueCours();
   return App.donnees.cours.filter((c) => dansRubrique(c, rubrique)).filter((c) => {
+    if (filtreProgramme && sansAccents(c.programme || "") !== sansAccents(filtreProgramme)) return false;
     if (!mots.length) return true;
-    const texte = sansAccents([c.titre, nomProf(c), c.prof_texte, c.salle, notesDuCours(c.id), ...stepsDuCours(c.id).map((x) => x.nom)].join(" "));
+    const texte = sansAccents([c.titre, c.programme, nomProf(c), c.prof_texte, c.salle, notesDuCours(c.id), ...stepsDuCours(c.id).map((x) => x.nom)].join(" "));
     return mots.every((m) => texte.includes(m));
   }).sort((a, b) => b.jour.localeCompare(a.jour) || b.id - a.id);
 }
@@ -98,6 +121,25 @@ function dessinerCours(contenu) {
     value: rechercheCours, autocomplete: "off" });
   champ.addEventListener("input", () => { rechercheCours = champ.value; dessinerListe(); });
   contenu.append(el("label", { class: "champ-recherche" }, icone(ICONES.loupe, 18), champ));
+
+  // Filtres par programme (ceux des cours de la rubrique ouverte)
+  const programmes = [...new Map(App.donnees.cours.filter((c) => c.programme && dansRubrique(c, rubrique))
+    .map((c) => [sansAccents(c.programme), c.programme])).values()].sort((a, b) => a.localeCompare(b, "fr"));
+  if (filtreProgramme && !programmes.some((p) => sansAccents(p) === sansAccents(filtreProgramme))) filtreProgramme = null;
+  if (programmes.length) {
+    contenu.append(el("div", { class: "filtres defile", role: "group", "aria-label": "Programme" }, programmes.map((p) =>
+      el("button", { type: "button", class: "filtre", "aria-pressed": filtreProgramme === p ? "true" : "false",
+        onclick: () => { filtreProgramme = filtreProgramme === p ? null : p; App.redessiner(); } }, p))));
+  }
+
+  // Cours qu'Emma a notés pour moi : je les valide (ils deviennent mes cours donnés) ou non
+  const aValider = rubrique === "donnes" ? App.donnees.cours.filter(aValiderParMoi).sort((a, b) => b.jour.localeCompare(a.jour)) : [];
+  if (aValider.length) {
+    contenu.append(el("div", { class: "bloc a-valider" },
+      el("h2", { text: "À valider · " + aValider.length }),
+      el("p", { class: "aide", text: "Emma a noté ces cours avec toi comme prof. Valide-les pour les ajouter à tes cours donnés." }),
+      ...aValider.map((c) => el("div", { class: "proposition" }, ticketCours(c), boutonsValidation(c)))));
+  }
 
   const liste = el("div", { class: "liste" });
   contenu.append(liste);
@@ -139,7 +181,8 @@ function ticketCours(c) {
   const montres = vus.slice(0, 3).map((x) => el("span", { class: "puce", text: x.nom }));
   if (vus.length > 3) montres.push(el("span", { class: "puce", text: "+ " + (vus.length - 3) }));
   const titre = c.titre || nomProf(c) || "Cours du " + jourCourt(c.jour);
-  const haut = estDonne(c) ? etiquetteCours(c) : c.titre && nomProf(c) ? nomProf(c) : "";
+  const haut = [c.programme, estDonne(c) ? etiquetteCours(c) : c.titre && nomProf(c) ? nomProf(c) : ""].filter(Boolean).join(" · ");
+  const attente = c.personne === App.uid && c.proposee_a ? "En attente de " + (App.prenomMembre(c.proposee_a) || "la prof") : null;
   return el("button", { type: "button", class: "ticket" + (estDonne(c) ? " donne" : ""), onclick: () => ouvrirFicheCours(c.id),
     "aria-label": [jourLong(c.jour), haut, titre, c.salle, pluriel(vus.length, "step")].filter(Boolean).join(", ") },
     el("span", { class: "talon", "aria-hidden": "true" },
@@ -151,6 +194,7 @@ function ticketCours(c) {
       haut ? el("span", { class: "ticket-haut", text: haut }) : null,
       el("span", { class: "ticket-prof", text: titre }),
       c.salle ? el("span", { class: "ticket-salle", text: c.salle }) : null,
+      attente ? el("span", { class: "ticket-attente", text: attente }) : null,
       montres.length ? el("span", { class: "puces petites" }, montres) : el("span", { class: "ticket-salle", text: "Pas de step noté" })));
 }
 
@@ -172,10 +216,21 @@ function remplirFicheCours(c, id, retour) {
     gere ? el("button", { type: "button", class: "bouton-principal", onclick: () => ouvrirFormulaireCours(cours.id) }, "Modifier") : null));
   c.append(el("div", { class: "puces" },
     el("span", { class: "puce" + (estDonne(cours) ? " sombre" : ""), text: etiquetteCours(cours) }),
+    cours.programme ? el("span", { class: "puce", text: cours.programme }) : null,
     suivi ? el("span", { class: "puce verte" }, icone("M5 12l5 5 9-10", 12, 3), "Tu étais là") : null));
   c.append(el("h1", { text: jourLong(cours.jour) }));
   if (cours.titre) c.append(el("p", { class: "sous-titre", text: cours.titre }));
   if (cours.salle) c.append(el("p", { class: "sous-titre", text: cours.salle }));
+  if (aValiderParMoi(cours)) {
+    c.append(el("div", { class: "bloc a-valider" }, el("h2", { text: "À valider" }),
+      el("p", { class: "aide", text: "Emma a noté ce cours avec toi comme prof. Si tu le valides, il devient un de tes cours donnés (Emma y est cochée présente) et tu peux le modifier." }),
+      boutonsValidation(cours)));
+  } else if (cours.personne === App.uid && cours.proposee_a) {
+    c.append(el("p", { class: "aide attente" }, "En attente de " + (App.prenomMembre(cours.proposee_a) || "la prof")
+      + " : quand elle le valide, ce cours devient un de ses cours donnés et tu y es cochée présente."));
+  } else if (cours.personne === App.uid && cours.proposition_refusee) {
+    c.append(el("p", { class: "aide" }, (cours.prof_texte || "La prof") + " a répondu « Pas mon cours » : il reste dans tes cours suivis."));
+  }
 
   // Prof d'un cours perso : relié à une fiche, ou tapé à la main
   const prof = !estDonne(cours) && cours.prof_createur_id ? App.createur(cours.prof_createur_id) : null;
@@ -327,6 +382,24 @@ function ouvrirPresences(coursId) {
   });
 }
 
+// ---------- Valider un cours noté par Emma (5g) ----------
+function boutonsValidation(c) {
+  const repondre = async (fonction, texte, bouton) => {
+    bouton.disabled = true;
+    const { error } = await App.client.rpc(fonction, { id_cours: c.id });
+    if (error) { message(erreurLisible(error), true); bouton.disabled = false; return; }
+    await App.chargerTout();
+    App.fermerToutesLesFeuilles();
+    App.redessiner();
+    message(texte);
+  };
+  const valider = el("button", { type: "button", class: "bouton-principal" }, "Valider");
+  const refuser = el("button", { type: "button", class: "bouton-secondaire" }, "Pas mon cours");
+  valider.addEventListener("click", () => repondre("valider_cours", "Ajouté à tes cours donnés", valider));
+  refuser.addEventListener("click", () => repondre("refuser_cours", "Cours laissé à Emma", refuser));
+  return el("div", { class: "ligne-boutons" }, valider, refuser);
+}
+
 // ---------- Formulaire (nouveau cours ou modification) ----------
 function ouvrirFormulaireCours(id, typeDepart = null) {
   const cours = id ? App.donnees.cours.find((x) => x.id === id) : null;
@@ -343,16 +416,25 @@ function ouvrirFormulaireCours(id, typeDepart = null) {
     const titre = el("input", { type: "text", maxlength: "80", value: cours ? cours.titre || "" : "", placeholder: "Ex. Waistline & old school" });
     const prof = el("input", { type: "text", maxlength: "80", list: "liste-createurs", autocomplete: "off",
       value: cours && cours.type === "perso" ? nomProf(cours) : "", placeholder: "Nom du prof" });
+    const nomsProposes = [...App.donnees.createurs.map((x) => x.nom), ...(App.estAdmin() ? App.donnees.membresListe.filter((m) => m.role === "prof").map((m) => m.prenom) : [])];
     const listeCreateurs = el("datalist", { id: "liste-createurs" },
-      ...[...App.donnees.createurs].sort(parNom).map((x) => el("option", { value: x.nom })));
+      ...[...new Set(nomsProposes)].sort((a, b) => a.localeCompare(b, "fr")).map((n) => el("option", { value: n })));
     const aideProf = el("span", { class: "aide" });
     const majAideProf = () => {
       const cr = createurParNom(prof.value);
-      aideProf.textContent = cr ? "✓ Relié à la fiche de " + cr.nom : "Si le nom est celui d'un créateur de la base, le cours est relié à sa fiche.";
+      const pm = type === "perso" ? profParNom(prof.value) : null;
+      aideProf.replaceChildren(
+        el("span", { text: cr ? "✓ Relié à la fiche de " + cr.nom : pm ? "" : "Si le nom est celui d'un créateur de la base, le cours est relié à sa fiche." }),
+        pm ? el("span", { class: "relie-compte", text: (cr ? " " : "") + "✓ Envoyé à " + pm.prenom + " (prof de l'appli) : elle pourra le valider pour l'ajouter à ses cours donnés." }) : null);
     };
     prof.addEventListener("input", majAideProf);
     majAideProf();
     const salle = el("input", { type: "text", maxlength: "80", value: cours ? cours.salle || "" : "", placeholder: "Nom de la salle" });
+    // Programme : tapé à la main ; ceux qui reviennent sont proposés en un toucher
+    const programme = el("input", { type: "text", maxlength: "60", value: cours ? cours.programme || "" : "", placeholder: "Ex. DCS, E&P, cours privé" });
+    const suggestions = programmesFrequents();
+    const zoneSuggestions = suggestions.length ? el("div", { class: "filtres suggestions", role: "group", "aria-label": "Programmes fréquents" },
+      suggestions.map((p) => el("button", { type: "button", class: "filtre", onclick: () => { programme.value = p; } }, p))) : null;
     const lien = el("input", { type: "url", inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: "false",
       value: cours ? cours.lien_chore || "" : "", placeholder: "https://…" });
     const notes = el("textarea", { maxlength: "3000" }); notes.value = cours ? notesDuCours(cours.id) : "";
@@ -445,11 +527,12 @@ function ouvrirFormulaireCours(id, typeDepart = null) {
         el("button", { type: "button", "aria-pressed": type === cle ? "true" : "false", onclick: () => {
           type = cle;
           if (type === "donne") for (let i = choisis.length - 1; i >= 0; i--) { const st = App.donnees.steps.find((x) => x.id === choisis[i].stepId); if (st && st.proprietaire) choisis.splice(i, 1); }
-          dessinerChoisis(); dessinerChamps();
+          dessinerChoisis(); dessinerChamps(); majAideProf();
         } }, n)));
       zoneChamps.replaceChildren(...[
         el("label", {}, "Date *", jour),
         el("label", {}, "Titre (facultatif)", titre),
+        el("label", {}, "Programme (facultatif)", programme, zoneSuggestions),
         type === "perso" ? el("label", {}, "Prof", prof, listeCreateurs, aideProf) : null,
         el("label", {}, "Salle", salle),
         el("div", { class: "bloc" }, el("h2", { text: type === "donne" ? "Steps partagés" : "Steps vus" }), zoneChoisis, rechercheStep, resultats),
@@ -478,11 +561,20 @@ function ouvrirFormulaireCours(id, typeDepart = null) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(jour.value)) { zoneErreur.textContent = "La date est obligatoire."; return; }
       const valeurLien = lien.value.trim();
       if (valeurLien && !LIEN_VALIDE.test(valeurLien)) { zoneErreur.textContent = "Le lien doit commencer par https://"; return; }
-      const valeurs = { jour: jour.value, titre: titre.value.trim() || null, salle: salle.value.trim() || null, lien_chore: valeurLien || null };
+      const valeurs = { jour: jour.value, titre: titre.value.trim() || null, programme: programme.value.trim() || null,
+        salle: salle.value.trim() || null, lien_chore: valeurLien || null };
       if (type === "perso") {
         const cr = createurParNom(prof.value);
         valeurs.prof_texte = prof.value.trim() || null;     // gardé même si relié : utile si la fiche du créateur disparaît
         valeurs.prof_createur_id = cr ? cr.id : null;
+      }
+      // Emma : un cours suivi dont la prof est une prof de l'appli lui est envoyé à valider (sauf si elle a déjà dit « Pas mon cours »)
+      if (type === "perso" && App.estAdmin()) {
+        const pm = profParNom(prof.value);
+        const memeProf = cours && sansAccents(cours.prof_texte || "") === sansAccents(prof.value);
+        valeurs.proposee_a = pm && !(memeProf && cours.proposition_refusee) ? pm.id : null;
+        if (pm) valeurs.prof_texte = pm.prenom;   // « jade » → « Jade », comme son compte
+        valeurs.proposition_refusee = memeProf ? !!cours.proposition_refusee : false;
       }
 
       enregistrer.disabled = true;

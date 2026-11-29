@@ -41,9 +41,10 @@ Tout le reste est dans les scripts `sql/`.
 13. `sql/15_acces_steps.sql` : donner accès à un step sans passer par un cours.
 14. `sql/16_vider_champs_createurs.sql` : vide autres noms, année de début, histoire et liens des créateurs (retirés de l'appli en 5d). Doit afficher `encore_remplis = 0`.
 15. `sql/17_vider_note_attribution.sql` : vide les notes d'attribution des steps (retirées de l'appli en 5e). Doit afficher `encore_remplies = 0`.
-16. `sql/04_test_securite.sql` : 110 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
+16. `sql/18_programme_validation.sql` : programme d'un cours, et cours suivis d'Emma envoyés à la prof pour validation. Doit afficher « ok : programme, demandes de validation (… en attente) ».
+17. `sql/04_test_securite.sql` : 132 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
 
-⚠️ Si on relance un script plus ancien (01, 02, 03, 06, 07, 08, 11…), relancer ensuite `13_profs_eleves.sql`, `14_appareils.sql` puis `15_acces_steps.sql` : ce sont eux qui posent les règles d'accès finales. Relancés seuls, les anciens scripts ne donnent jamais plus d'accès (les élèves voient moins, jamais plus), mais l'appli peut ne plus marcher.
+⚠️ Si on relance un script plus ancien (01, 02, 03, 06, 07, 08, 11…), relancer ensuite `13_profs_eleves.sql`, `14_appareils.sql`, `15_acces_steps.sql` puis `18_programme_validation.sql` : ce sont eux qui posent les règles d'accès finales. Relancés seuls, les anciens scripts ne donnent jamais plus d'accès (les élèves voient moins, jamais plus), mais l'appli peut ne plus marcher.
 
 ## 🚀 Passage à la version 5a (une seule fois, le même soir)
 
@@ -106,6 +107,15 @@ Dans Supabase → SQL Editor, dans cet ordre :
 - Le + crée un cours de la rubrique ouverte (« Cours donné » ou « Cours suivi », on peut changer dans le formulaire). La recherche reste dans la rubrique ouverte.
 - **Une prof peut être élève** dans le cours d'une autre prof : elle apparaît dans « Qui était là ? » avec l'étiquette « Prof » (jamais dans son propre cours ; Emma n'y est pas). Cochée, elle voit le cours comme une élève (steps, créateurs abordés, choré, ses notes à elle), sans pouvoir le modifier ; ses steps entrent dans sa bibliothèque. Rien à changer dans la base : le test 04 le vérifie.
 - Élèves : rien ne change (une seule liste).
+
+## 🗂️ Programme et cours à valider (version 5g, script 18)
+
+- **Programme** d'un cours (DCS, E&P, cours privé…) : tapé à la main, facultatif. Dès qu'un programme sert pour 2 cours, il est proposé en un toucher. Il s'affiche en haut du ticket et dans la fiche, et sert de filtre dans l'onglet Cours (la recherche le trouve aussi). Les élèves présentes le voient.
+- **Encoder les cours d'une prof** (Emma seulement) : dans ses Cours suivis, Emma note un cours avec le prénom d'une prof de l'appli comme prof (« ✓ Envoyé à Jade »). Le ticket affiche « En attente de Jade ».
+- La prof le voit dans Cours donnés → **« À valider »** :
+  - « Valider » : il devient son cours donné (mêmes date, titre, programme, salle, choré, steps communs ; un step privé d'Emma en est retiré), Emma y est cochée présente et garde ses notes ;
+  - « Pas mon cours » : il reste dans les cours suivis d'Emma et ne lui est plus proposé (sauf si Emma change la prof).
+- La base l'impose : seule Emma peut envoyer un cours, seulement à une prof ; seule cette prof peut répondre ; elle ne voit que les steps communs du cours, jamais les notes d'Emma (test 04).
 
 ## 📱 Appareils (script 14)
 
