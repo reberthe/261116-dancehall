@@ -117,11 +117,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 .lettre.inconnu { background: var(--blanc); color: var(--gris); border: 2px dashed #CFC7B5; }
 .lettre.carre { border-radius: 10px; }
 .lettre.petite { width: 28px; height: 28px; font-size: 12px; }
+.lettre.createur { width: 52px; height: 52px; border-radius: 26px; font-size: 18px; }   /* à la place d'une photo : même taille */
+.lettre.createur.carre { border-radius: 13px; }
 
 /* Niveau */
-.niveau { height: 26px; padding: 0 10px; border-radius: 13px; background: var(--sable); font-size: 12px; font-weight: 600;
-  display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-.niveau svg { width: 12px; height: 12px; }
 
 .bouton-hasard { position: fixed; right: 20px; bottom: calc(var(--bas) + 84px); z-index: 40; width: 60px; height: 60px;
   border: none; border-radius: 30px; background: var(--encre); color: var(--or); padding: 0;
@@ -145,6 +144,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .puce.man { background: var(--vert); color: var(--blanc); }
 .puce.gyal { background: var(--magenta); color: var(--blanc); }
 .puce.neutre { background: var(--beige); }
+.aide-liste { display: flex; flex-direction: column; gap: 10px; }
 .bloc { padding: 14px 16px; border-radius: 20px; background: var(--blanc); display: flex; flex-direction: column; gap: 8px; }
 .bloc h2 { margin: 0; font-size: 13px; font-weight: 700; color: var(--gris); text-transform: uppercase; letter-spacing: 0.6px; }
 .bloc p { margin: 0; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
@@ -184,8 +184,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .segments.deux { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
 /* Petite photo des listes */
-.avatar { position: relative; width: 40px; height: 40px; flex-shrink: 0; }
-.avatar img { width: 40px; height: 40px; border-radius: 20px; object-fit: cover; display: block; border: 2.5px solid #CFC7B5; background: var(--beige); }
+.avatar { position: relative; width: 52px; height: 52px; flex-shrink: 0; }
+.avatar img { width: 52px; height: 52px; border-radius: 26px; object-fit: cover; display: block; border: 2.5px solid #CFC7B5; background: var(--beige); }
 .avatar.man img { border-color: var(--vert); }
 .avatar.gyal img { border-color: var(--magenta); }
 .avatar.mixte img { border-color: var(--vert) var(--magenta) var(--magenta) var(--vert); }
@@ -197,8 +197,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tete-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tete-texte h1 { font-size: 32px; }
 .tete-texte p { margin: 0; }
-.avatar-grand { position: relative; width: 76px; height: 76px; padding: 0; border: none; background: transparent; flex-shrink: 0; display: block; }
-.avatar-rond { width: 76px; height: 76px; border-radius: 38px; background: var(--beige); border: 3px solid #CFC7B5;
+.avatar-grand { position: relative; width: 104px; height: 104px; padding: 0; border: none; background: transparent; flex-shrink: 0; display: block; }
+.avatar-rond { width: 104px; height: 104px; border-radius: 52px; background: var(--beige); border: 3px solid #CFC7B5;
   display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
 .avatar-rond img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .avatar-rond.man { border-color: var(--vert); }
@@ -324,7 +324,6 @@ body.avec-carte #contenu { padding: 0; }
 .puce .retirer { width: 26px; height: 26px; border: none; border-radius: 13px; background: var(--blanc); font-size: 12px; font-weight: 700; }
 /* ---------- Ma bibliothèque (version 4a6) ---------- */
 .choix-biblio { grid-template-columns: 1fr 1.25fr; }
-.point-travail { display: inline-block; width: 8px; height: 8px; border-radius: 4px; background: var(--encre); margin-left: 7px; vertical-align: middle; }
 .repere-biblio { height: 22px; padding: 0 8px; border-radius: 11px; background: var(--sable); font-size: 11px; font-weight: 700;
   display: flex; align-items: center; gap: 4px; flex-shrink: 0; white-space: nowrap; }
 .titre-biblio { margin: 0; font: 400 20px/1.1 var(--affiche) !important; letter-spacing: 0.6px !important; color: var(--encre) !important; text-transform: uppercase; }
@@ -464,9 +463,20 @@ body.avec-bandeau #contenu { padding-bottom: calc(var(--bas) + 200px); }
 .puce.verte { background: var(--vert); color: var(--blanc); gap: 4px; }
 .puce.bouton-puce { border: none; font: inherit; font-size: 13px; font-weight: 600; min-height: 36px; }
 .ticket-haut { font-size: 11px; font-weight: 700; letter-spacing: 2px; color: var(--gris); text-transform: uppercase; }
-.ligne-eleve { min-height: 52px; cursor: pointer; }
+label.ligne.ligne-eleve { flex-direction: row; align-items: center; gap: 14px; min-height: 52px; cursor: pointer; color: var(--encre); font-size: 16px; text-align: left; }
 .ligne-eleve input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--encre); flex-shrink: 0; }
 .avatar-initiales { width: 38px; height: 38px; border-radius: 19px; background: var(--sable); font-weight: 700; font-size: 13px;
   display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .presences { display: flex; flex-direction: column; gap: 10px; }
 .aide svg { vertical-align: -1px; }
+/* Steps créés dans le formulaire d'un créateur (version 5c) */
+.puce-note { font-size: 11px; font-weight: 500; color: var(--gris); }
+.rappel { margin: 0; padding: 10px 12px; border-radius: 12px; background: #FBF3DC; font-size: 13px; line-height: 1.4; color: var(--encre); }
+.rappel[hidden] { display: none; }
+
+/* Pastille d'un step hors de la fiche de son créateur : photo du créateur, anneau F / M / N du step (5e) */
+.lettre.pastille-step, .photo-step { width: 44px; height: 44px; border-radius: 22px; flex-shrink: 0; }
+.photo-step img { width: 44px; height: 44px; border-radius: 22px; object-fit: cover; display: block; border: 3px solid #BDB4A2; background: var(--beige); }
+.photo-step.man img { border-color: var(--vert); }
+.photo-step.gyal img { border-color: var(--magenta); }
+.photo-step.inconnu img { border-style: dashed; }

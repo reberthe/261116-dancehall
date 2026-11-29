@@ -23,7 +23,7 @@ function donneesVides() {
     createurs: [],
     lieux: [],
     membres: [],                // lignes de membres_crew
-    sousCategories: [],         // ex. « Waistline technique » (gyal) ; liste écrite par sql/07
+    sousCategories: [],         // ex. « Waistline technique » (gyal), « Gun moves » (new school) ; liste écrite par sql/07
     lexique: [],
     histoire: [],
     histoireCreateurs: [],      // créateurs concernés par une fiche d'histoire
@@ -47,7 +47,6 @@ const ETIQUETTES = {
   mixte: { lettre: "X", nom: "Mixte" },
 };
 const EPOQUES = { old_school: "Old school", middle_school: "Middle school", new_school: "New school" };
-const NIVEAUX = { a_apprendre: "À apprendre", en_cours: "En cours", maitrise: "Maîtrisé" };
 const LIEN_VALIDE = /^https:\/\/\S+$/;
 
 // ---------- Outils ----------
@@ -88,6 +87,26 @@ function icone(trace, taille = 20, epaisseur = 2.2) {
   svg.append(p);
   return svg;
 }
+
+// Le dé : une face à 5 points pleins, un peu penchée (les points en trait fin ne se voyaient pas)
+function iconeDe(taille = 24) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("width", taille); svg.setAttribute("height", taille);
+  svg.setAttribute("aria-hidden", "true");
+  const g = document.createElementNS(ns, "g");
+  g.setAttribute("transform", "rotate(-12 12 12)");
+  const face = document.createElementNS(ns, "rect");
+  for (const [k, v] of Object.entries({ x: 3, y: 3, width: 18, height: 18, rx: 4.5, fill: "none", stroke: "currentColor", "stroke-width": 2 })) face.setAttribute(k, v);
+  g.append(face);
+  for (const [cx, cy] of [[8, 8], [16, 8], [12, 12], [8, 16], [16, 16]]) {
+    const point = document.createElementNS(ns, "circle");
+    point.setAttribute("cx", cx); point.setAttribute("cy", cy); point.setAttribute("r", 1.8); point.setAttribute("fill", "currentColor");
+    g.append(point);
+  }
+  svg.append(g);
+  return svg;
+}
 const ICONES = {
   plus: "M12 5v14M5 12h14",
   retour: "M15 5l-7 7 7 7",
@@ -95,7 +114,6 @@ const ICONES = {
   loupe: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 20l-3.5-3.5",
   lien: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   cadenas: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z",
-  de: "M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M9 9h.01M15 9h.01M9 15h.01M15 15h.01",
   steps: "M9 18V5l11-2v13M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6M17 13a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
   carte: "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 7a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5",
   cours: "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M3 10h18M8 3v4M16 3v4",
@@ -106,28 +124,8 @@ const ICONES = {
 // Pastille M / G / N / X (« ? » si pas encore renseigné)
 function lettre(etiquette, options = {}) {
   const info = ETIQUETTES[etiquette];
-  const classes = ["lettre", info ? etiquette : "inconnu", options.carre ? "carre" : "", options.petite ? "petite" : ""].join(" ");
+  const classes = ["lettre", info ? etiquette : "inconnu", options.carre ? "carre" : "", options.petite ? "petite" : "", options.classe || ""].join(" ");
   return el("span", { class: classes, "aria-label": info ? info.nom : "Pas encore renseigné" }, info ? info.lettre : "?");
-}
-
-// Petit rond du niveau : vide, à moitié plein, plein
-function iconeNiveau(niveau) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 12 12");
-  svg.setAttribute("aria-hidden", "true");
-  const rond = document.createElementNS(ns, "circle");
-  rond.setAttribute("cx", "6"); rond.setAttribute("cy", "6"); rond.setAttribute("r", "5");
-  rond.setAttribute("fill", niveau === "maitrise" ? "currentColor" : "none");
-  rond.setAttribute("stroke", "currentColor"); rond.setAttribute("stroke-width", "1.6");
-  svg.append(rond);
-  if (niveau === "en_cours") {
-    const moitie = document.createElementNS(ns, "path");
-    moitie.setAttribute("d", "M6 1a5 5 0 0 1 0 10z");
-    moitie.setAttribute("fill", "currentColor");
-    svg.append(moitie);
-  }
-  return svg;
 }
 
 // Pour chercher sans accents ni majuscules
@@ -273,7 +271,7 @@ App.boutonRetour = function (texte, quandOnTouche) {
 // ---------- Lecture des données ----------
 
 // Colonnes de la partie privée d'un step (perso_steps)
-const COLONNES_PERSO = "step_id, niveau, a_travailler, notes, dans_biblio, reperes, video";
+const COLONNES_PERSO = "step_id, notes, dans_biblio, reperes, video";   // (niveau et « à travailler » : plus affichés depuis la 5e)
 
 // Lit toute une table, par paquets de 1000 (limite de l'API)
 async function toutLire(table, colonnes, tri) {
@@ -297,7 +295,7 @@ App.chargerTout = async function () {
     toutLire("lexique", "id, terme, definition, exemple, lien, modifie_le", "id"),
     toutLire("histoire", "id, titre, epoques, texte, liens, modifie_le", "id"),
     toutLire("histoire_createurs", "histoire_id, createur_id"),
-    toutLire("sous_categories", "cle, etiquette, nom, ordre", "ordre"),
+    toutLire("sous_categories", "cle, etiquette, epoque, nom, ordre", "ordre"),
   ]);
   App.donnees.sousCategories = sousCategories;
   App.donnees.lexique = lexique;
@@ -474,8 +472,52 @@ App.menuProfil = function () {
         el("h2", { text: "Mes droits" }), el("p", { text: roles[App.profil.role] || App.profil.role }),
         App.horsLigne ? el("h2", { text: "Hors connexion" }) : null,
         App.horsLigne ? el("p", { text: "Données du " + dateLisible((App.lireCopie() || {}).le) + ", en lecture seule." }) : null),
+      el("div", { class: "ligne-boutons" }, el("button", { type: "button", class: "bouton-secondaire", onclick: App.ouvrirAide }, "Comment ça marche")),
       el("button", { type: "button", class: "bouton-danger", onclick: App.deconnecter }, "Se déconnecter de ce téléphone"),
     );
+  });
+};
+
+// ---------- Aide : « Comment ça marche », selon le rôle ----------
+const AIDE_COMMUNE = [
+  ["Ma bibliothèque", "Tes repères, tes notes et ta vidéo, dans la fiche de chaque step. Personne d'autre ne les voit."],
+  ["Le dé", "Le bouton rond en bas à droite (onglet Steps) tire des steps au hasard : choisis combien, parmi quels steps et quelles étiquettes."],
+  ["Hors connexion", "Sans réseau, tu lis la dernière copie gardée sur le téléphone, sans rien modifier. Un bandeau « Hors connexion · lecture seule » le rappelle ; tout revient avec le réseau."],
+  ["Nouvelle version", "Quand le bandeau « Nouvelle version disponible » apparaît en bas, touche « Recharger »."],
+];
+const AIDE = {
+  eleve: [
+    ["Tes steps", "« Ma bibliothèque » contient les steps des cours où ta prof t'a cochée, ceux qu'une prof t'a partagés (« Partagé par… ») et les steps que tu as toi-même ajoutés (« Privé »)."],
+    ["Ajouter un step", "Le + crée un step dans ta bibliothèque : personne d'autre ne le voit, profs comprises."],
+    ["Tes cours", "Onglet Cours : les cours où tu étais (« Tu étais là ») et tes cours à toi. Tes notes sur un cours sont pour toi seule."],
+    ...AIDE_COMMUNE,
+    ["Tes appareils", "2 au maximum (Safari et l'appli installée comptent pour deux). Installe l'appli depuis Safari (Partager → Sur l'écran d'accueil) et connecte-toi dans l'appli. Pour changer de téléphone, déconnecte-toi d'abord de l'ancien."],
+  ],
+  prof: [
+    ["La base commune", "Steps → « Commune » : toute la base. Le + ajoute un step, un step à toi (privé), une personne ou un crew (avec ses steps)."],
+    ["Donner un cours", "Cours → + → « Cours donné » : coche les élèves présentes, les steps partagés et les créateurs abordés. Elles les voient tout de suite. Décocher une élève lui retire l'accès."],
+    ["Donner accès sans cours", "Fiche d'un step → « Donner accès » : coche des élèves. Tu ne retires que les accès que tu as donnés."],
+    ["Ce que tu ne fais pas", "Supprimer une fiche (step, créateur, lieu…) : demande à Emma. Tu ne vois pas les cours des autres profs."],
+    ...AIDE_COMMUNE,
+    ["Tes appareils", "3 au maximum. Pour changer de téléphone, déconnecte-toi d'abord de l'ancien."],
+  ],
+  admin: [
+    ["Tout comme une prof", "Base commune, cours donnés, « Donner accès », steps à toi."],
+    ["En plus", "Supprimer les fiches, voir et gérer les cours donnés de toutes les profs, retirer n'importe quel accès."],
+    ["Comptes et appareils", "Nouvelle personne, rôle, appareil à libérer, sauvegarde du mois : tout est expliqué dans le README (Supabase → SQL Editor)."],
+    ...AIDE_COMMUNE,
+  ],
+};
+App.ouvrirAide = function () {
+  App.ouvrirFeuille((c) => {
+    const role = App.profil ? App.profil.role : "eleve";
+    const titres = { eleve: "Tu es élève", prof: "Tu es prof", admin: "Tu es admin" };
+    c.append(
+      el("div", { class: "feuille-haut" }, App.boutonRetour("Retour")),
+      el("h1", { text: "Comment ça marche" }),
+      el("p", { class: "sous-titre", text: titres[role] || "" }),
+      el("div", { class: "aide-liste" }, (AIDE[role] || AIDE.eleve).map(([titre, texte]) =>
+        el("div", { class: "bloc" }, el("h2", { text: titre }), el("p", { text: texte })))));
   });
 };
 

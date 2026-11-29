@@ -365,7 +365,7 @@ function ouvrirFormulaireCours(id) {
       const absent = !proposables().some((s) => sansAccents(s.nom) === sansAccents(texte));
       const commun = App.peutEcrire();
       if (absent && (commun || App.peutEcrirePrive())) {
-        const creer = el("button", { type: "button", class: "bouton-secondaire" }, (commun ? "+ Nouveau step « " : "+ Nouveau step à moi « ") + texte + " »");
+        const creer = el("button", { type: "button", class: "bouton-secondaire" }, (commun ? "+ Nouveau step « " : "+ Nouveau step privé « ") + texte + " »");
         creer.addEventListener("click", async () => {
           if (texte.length > 80) { message("80 caractères au plus pour le nom d'un step.", true); return; }
           creer.disabled = true;
@@ -397,7 +397,7 @@ function ouvrirFormulaireCours(id) {
       resultatsCreateurs.replaceChildren();
       const mots = sansAccents(rechercheCreateur.value).split(/\s+/).filter(Boolean);
       if (!mots.length) return;
-      for (const cr of App.donnees.createurs.filter((x) => !abordes.has(x.id) && mots.every((m) => sansAccents([x.nom, x.autres_noms].join(" ")).includes(m))).sort(parNom).slice(0, 6)) {
+      for (const cr of App.donnees.createurs.filter((x) => !abordes.has(x.id) && mots.every((m) => sansAccents(x.nom).includes(m))).sort(parNom).slice(0, 6)) {
         resultatsCreateurs.append(el("button", { type: "button", class: "ligne", onclick: () => { abordes.add(cr.id); rechercheCreateur.value = ""; dessinerAbordes(); } },
           avatar(cr, { petit: true }), el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: "+ " + cr.nom }))));
       }

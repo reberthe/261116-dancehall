@@ -87,7 +87,7 @@ function silhouette(taille) {
 // options.petit : mini-photo (lignes A → Z des steps) ; sans photo, rien du tout
 function avatar(c, options = {}) {
   const url = App.urlPhoto(c);
-  const sansPhoto = () => options.petit ? document.createTextNode("") : lettre(c.etiquette, { carre: c.type === "personne" });
+  const sansPhoto = () => options.petit ? document.createTextNode("") : lettre(c.etiquette, { carre: c.type === "personne", classe: "createur" });
   if (!url) return options.petit ? null : sansPhoto();
   const bloc = el("span", { class: "avatar " + (ETIQUETTES[c.etiquette] ? c.etiquette : "inconnu") + (options.petit ? " petit" : "") });
   const img = el("img", { src: url, alt: "", decoding: "async" });
@@ -119,10 +119,26 @@ function grandAvatar(c, ouvrirPhotoAuToucher = true) {
     rond, pastille, el("span", { class: "avatar-appareil", "aria-hidden": "true" }, icone(ICONES.photo, 13, 2.4)));
 }
 
-// Ligne d'une liste de steps (réutilisée dans les fiches)
-function ligneStep(s) {
+// Pastille d'un step : la photo de son créateur, entourée de la couleur Female / Male / Neutre du step.
+// Sans photo (ou dans la fiche du créateur) : la lettre F / M / N comme avant.
+function pastilleStep(s, avecCreateur = true) {
+  if (!avecCreateur) return lettre(s.etiquette);
+  const c = App.createur(s.createur_id);
+  const url = App.urlPhoto(c);
+  const sansPhoto = () => lettre(s.etiquette, { classe: "pastille-step" });
+  if (!url) return sansPhoto();
+  const bloc = el("span", { class: "photo-step " + (ETIQUETTES[s.etiquette] ? s.etiquette : "inconnu"),
+    "aria-label": (ETIQUETTES[s.etiquette] ? ETIQUETTES[s.etiquette].nom : "Pas encore renseigné") + ", photo de " + c.nom });
+  const img = el("img", { src: url, alt: "", decoding: "async" });
+  img.addEventListener("error", () => bloc.replaceWith(sansPhoto()));   // lien expiré ou pas de réseau
+  bloc.append(img);
+  return bloc;
+}
+
+// Ligne d'une liste de steps (réutilisée dans les fiches). avecCreateur : faux dans la fiche de son créateur
+function ligneStep(s, avecCreateur = true) {
   return el("button", { type: "button", class: "ligne", onclick: () => ouvrirFicheStep(s.id) },
-    lettre(s.etiquette),
+    pastilleStep(s, avecCreateur),
     el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: s.nom }),
       el("span", { class: "ligne-sous", text: s.epoque ? EPOQUES[s.epoque] : "Époque : ?" })));
 }
@@ -146,7 +162,7 @@ function createursFiltres() {
     if (filtresCreateurs.etiquettes.length && !filtresCreateurs.etiquettes.includes(c.etiquette)) return false;
     if (filtresCreateurs.epoques.length && !(c.epoques || []).some((e) => filtresCreateurs.epoques.includes(e))) return false;
     if (mots.length) {
-      const texte = sansAccents([c.nom, c.autres_noms, c.vrai_nom, c.instagram, App.nomLieu(c.lieu_id)].join(" "));
+      const texte = sansAccents([c.nom, c.vrai_nom, c.instagram, App.nomLieu(c.lieu_id)].join(" "));
       if (!mots.every((m) => texte.includes(m))) return false;
     }
     return true;
@@ -221,9 +237,7 @@ function remplirFicheCreateur(c, id, retour) {
     : el("span", { class: "puce", text: (estCrew ? "Female / male / mixte" : "Female / male") + " : ?" }));
   if ((cr.epoques || []).length) for (const e of cr.epoques) puces.append(el("span", { class: "puce", text: EPOQUES[e] }));
   else puces.append(el("span", { class: "puce", text: "Époque : ?" }));
-  if (cr.annee_debut) puces.append(el("span", { class: "puce", text: "depuis " + cr.annee_debut }));
   c.append(puces);
-  if (cr.autres_noms) c.append(el("p", { class: "petit", text: "aussi : " + cr.autres_noms }));
 
   // Personne : ses crews
   if (!estCrew) {
@@ -238,13 +252,6 @@ function remplirFicheCreateur(c, id, retour) {
     }
   }
 
-  if (cr.histoire) c.append(el("div", { class: "bloc" }, el("h2", { text: "Histoire" }), el("p", { text: cr.histoire })));
-
-  for (const l of (cr.liens || []).filter((x) => LIEN_VALIDE.test(x))) {
-    let hote = l;
-    try { hote = new URL(l).hostname.replace(/^www\./, ""); } catch (e) { /* on garde le lien entier */ }
-    c.append(el("a", { class: "lien-video", href: l, target: "_blank", rel: "noopener noreferrer" }, icone(ICONES.lien, 18, 2), hote));
-  }
 
   // Fiches d'histoire où il apparaît (savoir.js)
   const fiches = fichesDuCreateur(cr.id);
@@ -271,7 +278,7 @@ function remplirFicheCreateur(c, id, retour) {
     const stepsCrew = stepsDe(cr.id);
     c.append(el("h2", { class: "titre-section", text: "Steps du crew · " + stepsCrew.length }));
     c.append(el("div", { class: "liste" },
-      stepsCrew.length ? stepsCrew.map(ligneStep) : el("div", { class: "vide", text: "Aucun step attribué au crew lui-même." })));
+      stepsCrew.length ? stepsCrew.map((s) => ligneStep(s, false)) : el("div", { class: "vide", text: "Aucun step attribué au crew lui-même." })));
 
     const parMembre = membres.map((m) => ({ m, n: stepsDe(m.personne.id).length })).filter((x) => x.n > 0);
     const total = parMembre.reduce((somme, x) => somme + x.n, 0);
@@ -283,7 +290,7 @@ function remplirFicheCreateur(c, id, retour) {
   } else {
     const steps = stepsDe(cr.id);
     c.append(el("h2", { class: "titre-section", text: "Steps créés · " + steps.length }));
-    c.append(el("div", { class: "liste" }, steps.length ? steps.map(ligneStep) : el("div", { class: "vide", text: "Pas encore de step." })));
+    c.append(el("div", { class: "liste" }, steps.length ? steps.map((s) => ligneStep(s, false)) : el("div", { class: "vide", text: "Pas encore de step." })));
   }
 
   if (App.estEditrice()) {
@@ -310,7 +317,6 @@ function ouvrirFormulaireCreateur(id, typeDepart = "personne", retour = "Carte")
     const epoques = cr ? [...(cr.epoques || [])] : [];
 
     const nom = el("input", { type: "text", maxlength: "80", required: true, value: cr ? cr.nom : "" });
-    const autres = el("input", { type: "text", maxlength: "200", value: cr ? cr.autres_noms || "" : "", placeholder: "Séparés par des virgules" });
     const vraiNom = el("input", { type: "text", maxlength: "100", value: cr ? cr.vrai_nom || "" : "" });
     const instagram = el("input", { type: "text", maxlength: "80", autocapitalize: "off", autocorrect: "off", spellcheck: "false",
       value: cr && cr.instagram ? "@" + cr.instagram : "", placeholder: "@nomducompte" });
@@ -336,20 +342,16 @@ function ouvrirFormulaireCreateur(id, typeDepart = "personne", retour = "Carte")
     const nouveauLieu = el("button", { type: "button", class: "bouton-secondaire",
       onclick: () => ouvrirNouveauLieu({ quandCree: (idLieu) => remplirChoixLieux(choixLieu, idLieu) }) }, "+ Nouveau lieu");
 
-    const pilulesEpoques = el("div", { class: "filtres", role: "group", "aria-label": "Époques" });
+    const pilulesEpoques = el("div", { class: "segments", role: "group", "aria-label": "Époques (une ou plusieurs)" });
     function dessinerEpoques() {
       pilulesEpoques.replaceChildren(...Object.entries(EPOQUES).map(([cle, n]) =>
-        el("button", { type: "button", class: "filtre", "aria-pressed": epoques.includes(cle) ? "true" : "false", onclick: () => {
+        el("button", { type: "button", "aria-pressed": epoques.includes(cle) ? "true" : "false", onclick: () => {
           const i = epoques.indexOf(cle); if (i >= 0) epoques.splice(i, 1); else epoques.push(cle);
           dessinerEpoques();
-        } }, n)));
+        } }, n.replace(" school", ""))));
     }
     dessinerEpoques();
 
-    const annee = el("input", { type: "number", inputmode: "numeric", min: "1950", max: "2100", value: cr && cr.annee_debut ? String(cr.annee_debut) : "" });
-    const histoire = el("textarea", { maxlength: "5000" }); histoire.value = cr ? cr.histoire || "" : "";
-    const liens = el("textarea", { placeholder: "Un lien par ligne (https://…)", autocapitalize: "off", autocorrect: "off", spellcheck: "false" });
-    liens.value = cr ? (cr.liens || []).join("\n") : "";
 
     // ---------- Steps créés : choisis dans la base, ou nouveaux (nom seulement) ----------
     // { id (vide pour un nouveau), nom, ancien (créateur d'avant, pour le rappel) }
@@ -425,19 +427,15 @@ function ouvrirFormulaireCreateur(id, typeDepart = "personne", retour = "Carte")
       el("h1", { text: cr ? "Modifier " + cr.nom : "Nouveau créateur" }), f);
     f.append(
       el("label", {}, "Nom *", nom),
-      el("div", { class: "formulaire" }, el("span", { class: "aide", text: aDesLiens ? "Crew ou personne (ne change plus : il a des membres ou des crews)" : "Crew ou personne" }), segType),
-      el("div", { class: "formulaire" }, el("span", { class: "aide", text: "Female, male (ou mixte pour un crew)" }), segEtiquette),
-      el("label", {}, "Autres noms ou orthographes", autres),
+      el("div", { class: "formulaire" }, segType, aDesLiens ? el("span", { class: "aide", text: "Crew ou personne ne change plus : il a des membres ou des crews." }) : null),
+      segEtiquette,
+      pilulesEpoques,
+      blocSteps,
       champVraiNom,
       el("label", {}, "Compte Instagram", instagram, el("span", { class: "aide", text: "Le nom du compte (ou son adresse) : il devient un @ cliquable dans la fiche." })),
       el("label", {}, "Lieu (quartier ou ville)", choixLieu,
         el("span", { class: "aide", text: "Vide = « Lieu inconnu » sur la carte (sauf pour un membre d'un crew)." })),
       el("div", { class: "ligne-boutons" }, nouveauLieu),
-      el("div", { class: "formulaire" }, el("span", { class: "aide", text: "Époques (une ou plusieurs)" }), pilulesEpoques),
-      el("label", {}, "Année de début (facultatif)", annee),
-      el("label", {}, "Histoire", histoire),
-      el("label", {}, "Liens", liens, el("span", { class: "aide", text: "Instagram, YouTube… un par ligne, commençant par https://" })),
-      blocSteps,
       cr ? null : el("p", { class: "petit", text: "La photo s'ajoute ensuite en touchant la silhouette dans la fiche." }),
       zoneErreur,
       el("div", { class: "ligne-boutons" }, enregistrer));
@@ -448,15 +446,6 @@ function ouvrirFormulaireCreateur(id, typeDepart = "personne", retour = "Carte")
       zoneErreur.textContent = "";
       const valeurNom = nom.value.trim();
       if (!valeurNom) { zoneErreur.textContent = "Le nom est obligatoire."; return; }
-      const listeLiens = liens.value.split("\n").map((l) => l.trim()).filter(Boolean);
-      const mauvais = listeLiens.find((l) => !LIEN_VALIDE.test(l));
-      if (mauvais) { zoneErreur.textContent = "Ce lien doit commencer par https:// : " + mauvais; return; }
-      if (listeLiens.length > 10) { zoneErreur.textContent = "10 liens au plus."; return; }
-      let valeurAnnee = null;
-      if (annee.value.trim()) {
-        valeurAnnee = Number(annee.value);
-        if (!Number.isInteger(valeurAnnee) || valeurAnnee < 1950 || valeurAnnee > 2100) { zoneErreur.textContent = "L'année doit être entre 1950 et 2100."; return; }
-      }
       const valeurInstagram = nomInstagram(instagram.value);
       if (valeurInstagram && !INSTAGRAM_VALIDE.test(valeurInstagram)) {
         zoneErreur.textContent = "Compte Instagram : seulement des lettres, des chiffres, des points et des _ (30 au plus)."; return;
@@ -468,14 +457,10 @@ function ouvrirFormulaireCreateur(id, typeDepart = "personne", retour = "Carte")
         nom: valeurNom,
         type,
         etiquette,
-        autres_noms: autres.value.trim() || null,
         vrai_nom: type === "personne" ? vraiNom.value.trim() || null : null,
         instagram: valeurInstagram || null,
         lieu_id: choixLieu.value ? Number(choixLieu.value) : null,
         epoques: Object.keys(EPOQUES).filter((cle) => epoques.includes(cle)),   // toujours dans le même ordre
-        annee_debut: valeurAnnee,
-        histoire: histoire.value.trim() || null,
-        liens: listeLiens,
       };
       if (aDesLiens) delete valeurs.type;
 

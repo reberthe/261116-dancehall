@@ -32,14 +32,16 @@ Tout le reste est dans les scripts `sql/`.
 4. `donnees/01_membres.sql` ⚠️ **gardé sur l'ordi d'Emma, jamais sur GitHub** (prénoms et e-mails, dépôt public). Rôles : `admin`, `prof`, `eleve`.
 5. `sql/05_depart.sql` : données de départ (lieux, créateurs, steps, avec leurs sources)
 6. `sql/06_cours_steps_gardes.sql` : un step supprimé reste dans les cours où il a été vu (son nom est gardé). Doit afficher « ok : un step supprimé reste dans le cours »
-7. `sql/07_sous_categories.sql` : sous-catégories des steps (pour l'instant « Waistline technique » sous Female). Pour en ajouter une : une ligne de plus dans ce script, puis le relancer. Doit afficher « ok : Waistline technique (gyal) »
+7. `sql/07_sous_categories.sql` : sous-catégories des steps, rattachées à une étiquette ou à une époque (« Waistline technique » sous Female, « Gun moves » sous New school). Pour en ajouter une : une ligne de plus dans ce script, puis le relancer. Doit afficher « ok : Waistline technique (gyal), Gun moves (new_school) »
 8. `sql/08_instagram.sql` : compte Instagram des créateurs (le @ cliquable dans leur fiche). Doit afficher « ok : compte Instagram des créateurs »
 9. `sql/11_espace_prive.sql` : colonnes de « Ma bibliothèque » (dans_biblio, Mes repères, Ma vidéo).
 10. `sql/12_reprise_bibliotheque.sql` : reprise faite une seule fois (version 4a6). Rejouable sans effet.
 11. `sql/13_profs_eleves.sql` : profs et élèves (rôles, cours donnés, présences, steps privés, notes de cours, toutes les règles d'accès de la partie privée et des steps). **Toujours en dernier.** La première fois, il efface les bibliothèques et les cours des élèves (faire une sauvegarde avant) ; ensuite il ne touche plus aux données.
 12. `sql/14_appareils.sql` : limite d'appareils (2 par élève, 3 par prof, pas de limite pour Emma).
 13. `sql/15_acces_steps.sql` : donner accès à un step sans passer par un cours.
-14. `sql/04_test_securite.sql` : 99 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
+14. `sql/16_vider_champs_createurs.sql` : vide autres noms, année de début, histoire et liens des créateurs (retirés de l'appli en 5d). Doit afficher `encore_remplis = 0`.
+15. `sql/17_vider_note_attribution.sql` : vide les notes d'attribution des steps (retirées de l'appli en 5e). Doit afficher `encore_remplies = 0`.
+16. `sql/04_test_securite.sql` : 99 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
 
 ⚠️ Si on relance un script plus ancien (01, 02, 03, 06, 07, 08, 11…), relancer ensuite `13_profs_eleves.sql`, `14_appareils.sql` puis `15_acces_steps.sql` : ce sont eux qui posent les règles d'accès finales. Relancés seuls, les anciens scripts ne donnent jamais plus d'accès (les élèves voient moins, jamais plus), mais l'appli peut ne plus marcher.
 
@@ -75,6 +77,26 @@ Dans Supabase → SQL Editor, dans cet ordre :
 - Formulaire d'un créateur (crew ou personne, nouveau ou en modification) : bloc **« Steps créés »**. On choisit des steps de la base (la recherche indique leur créateur actuel) ou on en crée de nouveaux (« + Nouveau step « … » », nom seulement, à compléter ensuite).
 - Un step qui avait déjà un autre créateur change de créateur : un rappel le dit avant d'enregistrer (« ← Bogle »). Retirer un step le laisse en « Créateur inconnu ».
 - Steps → Commune → Par créateur : un membre d'un crew (actuel ou ancien) **sans step à son nom n'apparaît plus**. Il reste dans la fiche de son crew et sur la carte.
+
+## ❓ Aide et formulaire d'un créateur (version 5d)
+
+- Pastille du profil → **« Comment ça marche »** : une page d'aide différente pour une élève, une prof et Emma.
+- Formulaire d'un créateur (crew ou personne) plus court : Nom → Personne / Crew → Female / Male (/ Mixte) / ? → Époques → **Steps créés** → Vrai nom → Instagram → Lieu.
+- Retirés du formulaire et de la fiche : autres noms, année de début, histoire, liens. Ce qui était déjà rempli est **effacé** par `sql/16_vider_champs_createurs.sql` (les colonnes restent, vides).
+- Après une restauration d'une sauvegarde d'avant la 5d : relancer `16_vider_champs_createurs.sql`.
+
+## 🎨 Version 5e
+
+- Bouton + : « Dans ma bibliothèque » (à la place de « Un step à moi ») ; partout ailleurs, « privé » (« 21 steps · 2 privés », « + Nouveau step privé « … » », « Ajouté par toi »).
+- Formulaire d'un step : époque en boutons Old · Middle · New · ? juste au-dessus de Female · Male · Neutre · ?. Plus de « Note sur l'attribution » (les sources restent).
+- Formulaire d'un créateur : époques en boutons Old · Middle · New, on peut en allumer plusieurs.
+- **Gun moves** : sous-catégorie de New school (script 07). Elle apparaît quand on choisit New (formulaire et filtres) ; un step qui quitte New school la perd tout seul.
+- Photos plus grandes : 52 px dans les listes, 104 px en haut de la fiche d'un créateur. Sans photo, la lettre prend la même place.
+- Un step affiché sans son créateur autour (feuille de cours, dé, liste A → Z) montre la **photo du créateur entourée de la couleur F / M / N du step**. Sans photo : la lettre. Dans la fiche du créateur et en « Par créateur » : la lettre.
+- Le dé est dessiné comme un vrai dé (face à 5 points).
+- Plus de « Niveau » ni d'« À travailler » (fiche, listes, filtres, dé). Les valeurs déjà choisies restent en base mais ne s'affichent plus.
+- Aide élève : textes revus.
+- Après une restauration d'une sauvegarde d'avant la 5e : relancer `07_sous_categories.sql` puis `17_vider_note_attribution.sql`.
 
 ## 📱 Appareils (script 14)
 

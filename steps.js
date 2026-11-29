@@ -3,13 +3,14 @@
 
 // Filtres gardés sur le téléphone
 const filtresSteps = Object.assign(
-  { recherche: "", aTravailler: false, epoques: [], etiquettes: [], sousCategories: [], origine: "" },   // origine : "", "cours" ou "prives"
+  { recherche: "", epoques: [], etiquettes: [], sousCategories: [], origine: "" },   // origine : "", "cours" ou "prives"
   lireLocal("filtres_steps", {})
 );
+delete filtresSteps.aTravailler;   // ancien filtre (retiré en 5e), peut-être encore gardé sur le téléphone
 let dernierTirage = null;
 
 function sauverFiltres() {
-  ecrireLocal("filtres_steps", { aTravailler: filtresSteps.aTravailler, epoques: filtresSteps.epoques, etiquettes: filtresSteps.etiquettes,
+  ecrireLocal("filtres_steps", { epoques: filtresSteps.epoques, etiquettes: filtresSteps.etiquettes,
     sousCategories: filtresSteps.sousCategories, origine: filtresSteps.origine });
 }
 
@@ -18,7 +19,7 @@ function sauverFiltres() {
 function sousCategoriesActives() {
   return filtresSteps.sousCategories.filter((cle) => {
     const sc = App.sousCategorie(cle);
-    return sc && filtresSteps.etiquettes.includes(sc.etiquette);
+    return sc && ((sc.etiquette && filtresSteps.etiquettes.includes(sc.etiquette)) || (sc.epoque && filtresSteps.epoques.includes(sc.epoque)));
   });
 }
 
@@ -31,10 +32,6 @@ function stepsFiltres(ids = null) {
     if (!ids && s.proprietaire) return false;
     if (ids && filtresSteps.origine === "prives" && !App.estAMoi(s)) return false;
     if (ids && filtresSteps.origine === "cours" && App.estAMoi(s)) return false;
-    if (filtresSteps.aTravailler && App.aEspacePrive()) {
-      const p = App.donnees.perso.get(s.id);
-      if (!p || !p.a_travailler) return false;
-    }
     if (filtresSteps.epoques.length && !filtresSteps.epoques.includes(s.epoque)) return false;
     if (filtresSteps.etiquettes.length && !filtresSteps.etiquettes.includes(s.etiquette)) return false;
     if (sousCats.length && !sousCats.includes(s.sous_categorie)) return false;
@@ -64,9 +61,6 @@ function estMonCours(c) {
   return c.personne === App.uid || App.donnees.coursEleves.some((ce) => ce.cours_id === c.id && ce.eleve === App.uid);
 }
 
-function pastilleNiveau(niveau) {
-  return el("span", { class: "niveau" }, iconeNiveau(niveau), NIVEAUX[niveau]);
-}
 
 // ---------- Ma bibliothèque ----------
 // Cours où j'ai vu chaque step, les plus récents d'abord : step_id → [cours]
@@ -136,9 +130,9 @@ function sousTitreGroupe(c, n) {
 
 // Créateurs et crews sans aucun step, qui passent les filtres là où ils ont un sens :
 // Female / Male selon leur étiquette (un crew mixte passe dans les deux), époques selon les leurs, recherche sur leurs noms.
-// « À travailler », Neutre seul et les sous-catégories portent sur des steps : ils les cachent.
+// Neutre seul et les sous-catégories portent sur des steps : ils les cachent.
 function createursSansStep() {
-  if (filtresSteps.aTravailler || sousCategoriesActives().length) return [];
+  if (sousCategoriesActives().length) return [];
   const etiquettes = filtresSteps.etiquettes;
   const mots = sansAccents(filtresSteps.recherche).split(/\s+/).filter(Boolean);
   const avecSteps = new Set(App.donnees.steps.filter((s) => !s.proprietaire).map((s) => s.createur_id));
@@ -171,7 +165,7 @@ function ouvrirAjout() {
     el("div", { class: "bloc-lignes" },
       choix("Un step", "Dans la base commune, avec son créateur et son époque", el("span", { class: "signe-ajout", "aria-hidden": "true" }, icone(ICONES.steps, 18, 2.2)),
         () => ouvrirFormulaireStep(null)),
-      choix("Un step à moi", "Privé : personne d'autre ne le voit", el("span", { class: "signe-ajout", "aria-hidden": "true" }, icone(ICONES.cadenas, 16, 2.4)),
+      choix("Dans ma bibliothèque", "Un step rien qu'à toi : personne d'autre ne le voit", el("span", { class: "signe-ajout", "aria-hidden": "true" }, icone(ICONES.cadenas, 16, 2.4)),
         () => ouvrirFormulaireStep(null, { prive: true })),
       choix("Une personne", "Un danseur ou une danseuse", el("span", { class: "signe-ajout carre", "aria-hidden": "true" }, "P"),
         () => ouvrirFormulaireCreateur(null, "personne", "Steps")),
@@ -181,13 +175,11 @@ function ouvrirAjout() {
 
 // Une ligne de step. biblio : { ma, vus, ids } (ma = on est dans ma bibliothèque)
 function ligneDeStep(s, avecCreateur, biblio) {
-  const p = App.aEspacePrive() ? App.donnees.perso.get(s.id) : null;
   const sc = App.sousCategorie(s.sous_categorie);
-  const c = App.createur(s.createur_id);
   const prive = App.estAMoi(s);
   let sous;
   if (biblio && biblio.ma && prive) {
-    sous = [avecCreateur ? nomCreateurStep(s) : null, "À moi"].filter(Boolean).join(" · ");
+    sous = [avecCreateur ? nomCreateurStep(s) : null, "Ajouté par toi"].filter(Boolean).join(" · ");
   } else if (biblio && biblio.ma) {
     const acces = monAcces(s.id);
     const vus = biblio.vus.get(s.id);
@@ -195,19 +187,14 @@ function ligneDeStep(s, avecCreateur, biblio) {
   } else {
     sous = avecCreateur ? sousTitreStep(s) : [s.epoque ? EPOQUES[s.epoque] : "Époque : ?", sc ? sc.nom : null].filter(Boolean).join(" · ");
   }
-  const photo = avecCreateur && c ? avatar(c, { petit: true }) : null;
-  const aTravailler = biblio && biblio.ma && p && p.a_travailler;
   return el("button", { type: "button", class: "ligne", onclick: () => ouvrirFicheStep(s.id) },
-    lettre(s.etiquette, { petite: true }),
+    avecCreateur ? pastilleStep(s) : lettre(s.etiquette, { petite: true }),
     el("span", { class: "ligne-texte" },
-      el("span", { class: "ligne-titre" }, s.nom,
-        aTravailler ? el("span", { class: "point-travail", title: "À travailler", "aria-label": "à travailler" }) : null),
+      el("span", { class: "ligne-titre", text: s.nom }),
       el("span", { class: "ligne-sous", text: sous })),
-    biblio && biblio.ma && p && p.niveau ? pastilleNiveau(p.niveau) : null,
     prive ? el("span", { class: "repere-prive" }, icone(ICONES.cadenas, 11, 2.6), "Privé") : null,
     biblio && !biblio.ma && biblio.ids.has(s.id)
-      ? el("span", { class: "repere-biblio", "aria-label": "dans ma bibliothèque" }, icone("M5 12l5 5 9-10", 11, 3), "Ma biblio") : null,
-    photo);
+      ? el("span", { class: "repere-biblio", "aria-label": "dans ma bibliothèque" }, icone("M5 12l5 5 9-10", 11, 3), "Ma biblio") : null);
 }
 
 function dessinerSteps(contenu) {
@@ -238,7 +225,10 @@ function dessinerSteps(contenu) {
   champ.addEventListener("input", () => { filtresSteps.recherche = champ.value; dessinerListe(); });
   contenu.append(el("label", { class: "champ-recherche" }, icone(ICONES.loupe, 18), champ));
 
-  // Filtres sur une ligne : À travailler · Old · Middle · New · Female (+ Waistline) · Male · Neutre
+  // Filtres sur une ligne : Old · Middle · New (+ Gun moves) · Female (+ Waistline) · Male · Neutre
+  // Sous-catégories juste après leur époque ou leur étiquette, seulement quand elle est choisie
+  const sousFiltres = (garder) => App.donnees.sousCategories.filter(garder).map((sc) =>
+    pilule(sc.nom, filtresSteps.sousCategories.includes(sc.cle), () => basculerDans(filtresSteps.sousCategories, sc.cle), "sous-filtre"));
   const filtres = el("div", { class: "filtres defile", role: "group", "aria-label": "Filtres" });
   const pilule = (texte, actif, basculer, classe = "") => el("button", { type: "button", class: "filtre " + classe, "aria-pressed": actif ? "true" : "false",
     onclick: () => { basculer(); sauverFiltres(); App.redessiner(); } }, texte);
@@ -247,21 +237,19 @@ function dessinerSteps(contenu) {
     filtres.append(pilule("De mes profs", filtresSteps.origine === "cours", () => { filtresSteps.origine = filtresSteps.origine === "cours" ? "" : "cours"; }));
     filtres.append(pilule("Mes steps", filtresSteps.origine === "prives", () => { filtresSteps.origine = filtresSteps.origine === "prives" ? "" : "prives"; }));
   }
-  if (App.aEspacePrive()) filtres.append(pilule("À travailler", filtresSteps.aTravailler, () => { filtresSteps.aTravailler = !filtresSteps.aTravailler; }));
   for (const [cle, nom] of Object.entries(EPOQUES_COURT)) {
-    filtres.append(pilule(nom, filtresSteps.epoques.includes(cle), () => basculerDans(filtresSteps.epoques, cle)));
+    filtres.append(pilule(nom, filtresSteps.epoques.includes(cle), () => {
+      basculerDans(filtresSteps.epoques, cle);
+      filtresSteps.sousCategories = sousCategoriesActives();   // décocher New enlève aussi Gun moves
+    }));
+    if (filtresSteps.epoques.includes(cle)) filtres.append(...sousFiltres((x) => x.epoque === cle));
   }
   for (const cle of ["gyal", "man", "neutre"]) {
     filtres.append(pilule(ETIQUETTES[cle].nom, filtresSteps.etiquettes.includes(cle), () => {
       basculerDans(filtresSteps.etiquettes, cle);
       filtresSteps.sousCategories = sousCategoriesActives();   // décocher Female enlève aussi Waistline
     }));
-    // Sous-catégories juste après leur étiquette, seulement quand elle est choisie (ex. « Waistline technique » après Female)
-    if (filtresSteps.etiquettes.includes(cle)) {
-      for (const sc of App.donnees.sousCategories.filter((x) => x.etiquette === cle)) {
-        filtres.append(pilule(sc.nom, filtresSteps.sousCategories.includes(sc.cle), () => basculerDans(filtresSteps.sousCategories, sc.cle), "sous-filtre"));
-      }
-    }
+    if (filtresSteps.etiquettes.includes(cle)) filtres.append(...sousFiltres((x) => x.etiquette === cle));
   }
   contenu.append(filtres);
 
@@ -276,14 +264,14 @@ function dessinerSteps(contenu) {
 
   // Dé : bouton rond dans le coin, il ouvre ses réglages
   const hasard = el("button", { type: "button", class: "bouton-hasard", "aria-label": "Tirer des steps au hasard", title: "Tirer des steps au hasard",
-    onclick: () => ouvrirDe(ma ? "ma" : "commune") }, icone(ICONES.de, 24, 2.2));
+    onclick: () => ouvrirDe(ma ? "ma" : "commune") }, iconeDe(30));
   document.body.append(hasard);
 
   function dessinerListe() {
     const steps = stepsFiltres(ma ? ids : null);
     const sansStep = !ma && triSteps === "createur" ? createursSansStep().length : 0;
     const aMoi = ma ? steps.filter((s) => App.estAMoi(s)).length : 0;
-    compte.textContent = pluriel(steps.length, "step") + (sansStep ? " · " + sansStep + " sans step" : "") + (aMoi ? " · " + aMoi + " à moi" : "");
+    compte.textContent = pluriel(steps.length, "step") + (sansStep ? " · " + sansStep + " sans step" : "") + (aMoi ? " · " + pluriel(aMoi, "privé") : "");
     liste.replaceChildren();
     if (ma && !ids.size) {
       liste.append(el("div", { class: "vide" },
@@ -329,7 +317,8 @@ function dessinerSteps(contenu) {
 }
 
 // ---------- Dé : réglages puis tirage ----------
-const reglagesDe = Object.assign({ nombre: 1, etiquettes: [], priorite: true }, lireLocal("reglages_de", {}));
+const reglagesDe = Object.assign({ nombre: 1, etiquettes: [] }, lireLocal("reglages_de", {}));
+delete reglagesDe.priorite;   // ancienne priorité « À travailler » (retirée en 5e)
 const NOMBRES_DE = [1, 2, 3, 5, 10];
 
 function ouvrirDe(bibliothequeDepart) {
@@ -354,8 +343,6 @@ function ouvrirDe(bibliothequeDepart) {
           if (i >= 0) reglagesDe.etiquettes.splice(i, 1); else reglagesDe.etiquettes.push(cle);
           reglages(c);
         } }, ETIQUETTES[cle].nom)));
-    const casePriorite = el("input", { type: "checkbox", checked: reglagesDe.priorite });
-    casePriorite.addEventListener("change", () => { reglagesDe.priorite = casePriorite.checked; });
 
     c.append(...[   // (les « null » sont enlevés : append les écrirait en texte)
       el("span", { class: "tiroir-poignee", "aria-hidden": "true" }),
@@ -365,14 +352,11 @@ function ouvrirDe(bibliothequeDepart) {
       choixParmi ? el("div", { class: "reglage" }, el("span", { class: "aide-titre", text: "Parmi" }), choixParmi) : null,
       el("div", { class: "reglage" }, el("span", { class: "aide-titre", text: "Étiquette" }), choixEtiquettes,
         el("span", { class: "aide", text: "Rien de choisi = toutes les étiquettes." })),
-      parmi === "ma" ? el("label", { class: "interrupteur" },
-        el("span", { class: "ligne-texte" }, el("span", { text: "Priorité « À travailler »" }), el("span", { class: "aide", text: "Ils sortent plus souvent." })),
-        casePriorite) : null,
       el("button", { type: "button", class: "bouton-tirer", onclick: () => { ecrireLocal("reglages_de", reglagesDe); resultat(c); } },
-        icone(ICONES.de, 22, 2.2), el("span", { text: reglagesDe.nombre > 1 ? "Tirer " + reglagesDe.nombre + " steps" : "Tirer un step" }))].filter(Boolean));
+        iconeDe(24), el("span", { text: reglagesDe.nombre > 1 ? "Tirer " + reglagesDe.nombre + " steps" : "Tirer un step" }))].filter(Boolean));
   }
 
-  // Tirage sans remise ; « À travailler » compte triple si la priorité est choisie ; on évite si possible ceux du tirage d'avant
+  // Tirage sans remise ; on évite si possible ceux du tirage d'avant
   function resultat(c) {
     const vus = coursParStep();
     const ids = idsMaBiblio(vus);
@@ -381,19 +365,13 @@ function ouvrirDe(bibliothequeDepart) {
     const precedents = new Set(dernierTirage || []);
     let reste = candidats.filter((s) => !precedents.has(s.id));
     if (reste.length < Math.min(reglagesDe.nombre, candidats.length)) reste = candidats.slice();
-    const poids = (s) => (parmi === "ma" && reglagesDe.priorite && (App.donnees.perso.get(s.id) || {}).a_travailler ? 3 : 1);
     const tires = [];
-    while (tires.length < reglagesDe.nombre && reste.length) {
-      let r = Math.random() * reste.reduce((t, s) => t + poids(s), 0);
-      let i = 0;
-      while (i < reste.length - 1 && (r -= poids(reste[i])) >= 0) i++;
-      tires.push(reste.splice(i, 1)[0]);
-    }
+    while (tires.length < reglagesDe.nombre && reste.length) tires.push(reste.splice(Math.floor(Math.random() * reste.length), 1)[0]);
     dernierTirage = tires.map((s) => s.id);
 
     const resume = [parmi === "ma" ? "Ma bibliothèque" : "Commune",
       reglagesDe.etiquettes.length ? reglagesDe.etiquettes.map((e) => ETIQUETTES[e].nom).join(", ") : "toutes les étiquettes",
-      parmi === "ma" && reglagesDe.priorite ? "priorité « À travailler »" : null].filter(Boolean).join(" · ");
+    ].join(" · ");
     c.replaceChildren(...[
       el("span", { class: "tiroir-poignee", "aria-hidden": "true" }),
       el("div", { class: "tiroir-titre" }, el("h1", { text: tires.length > 1 ? "Tes " + tires.length + " steps" : "Ton step" }),
@@ -404,7 +382,7 @@ function ouvrirDe(bibliothequeDepart) {
         : el("div", { class: "vide", text: "Aucun step ne correspond à ces réglages." }),
       tires.length && tires.length < reglagesDe.nombre ? el("p", { class: "aide", text: "Seulement " + pluriel(tires.length, "step") + " correspond" + (tires.length > 1 ? "ent" : "") + " à ces réglages." }) : null,
       el("div", { class: "ligne-boutons" },
-        el("button", { type: "button", class: "bouton-tirer", disabled: !candidats.length, onclick: () => resultat(c) }, icone(ICONES.de, 22, 2.2), el("span", { text: "Relancer" })),
+        el("button", { type: "button", class: "bouton-tirer", disabled: !candidats.length, onclick: () => resultat(c) }, iconeDe(24), el("span", { text: "Relancer" })),
         el("button", { type: "button", class: "bouton-secondaire", onclick: () => reglages(c) }, "Réglages"))].filter(Boolean));
   }
 }
@@ -483,7 +461,7 @@ function remplirFicheStep(c, id) {
 // ---------- Ma bibliothèque (partie privée de la fiche) ----------
 function blocBiblio(stepId) {
   const vus = coursParStep().get(stepId) || [];
-  const p = App.donnees.perso.get(stepId) || { niveau: null, a_travailler: false, notes: null, dans_biblio: false, reperes: null, video: null };
+  const p = App.donnees.perso.get(stepId) || { notes: null, dans_biblio: false, reperes: null, video: null };
   const acces = monAcces(stepId);
   const dedans = vus.length > 0 || p.dans_biblio || !!acces;
   const ecrire = App.peutEcrirePrive();
@@ -518,19 +496,6 @@ function blocBiblio(stepId) {
   if (acces) histo.append(el("p", { class: "petit", text: "Partagé par " + (acces.prenom_donneur || "ta prof") + " le " + jourMois(acces.donne_le.slice(0, 10)) + "." }));
   else if (!vus.length) histo.append(el("p", { class: "petit", text: "Ajouté à la main · pas encore vu en cours." }));
   bloc.append(histo);
-
-  // Niveau (retoucher le niveau choisi l'enlève) et « À travailler » : enregistrés tout de suite
-  const segments = el("div", { class: "segments", role: "group", "aria-label": "Niveau" });
-  for (const [cle, nom] of Object.entries(NIVEAUX)) {
-    segments.append(el("button", { type: "button", "aria-pressed": p.niveau === cle ? "true" : "false",
-      onclick: async () => { if (await sauverPerso(stepId, { niveau: p.niveau === cle ? null : cle })) remplacer(); } }, nom));
-  }
-  bloc.append(el("span", { class: "aide-titre", text: "Niveau" }), segments);
-  const caseTravail = el("input", { type: "checkbox", checked: !!p.a_travailler });
-  caseTravail.addEventListener("change", async () => {
-    if (!(await sauverPerso(stepId, { a_travailler: caseTravail.checked }))) caseTravail.checked = !caseTravail.checked;
-  });
-  bloc.append(el("label", { class: "interrupteur" }, "À travailler", caseTravail));
 
   // Mes repères et notes : un seul bouton
   const reperes = el("textarea", { "aria-label": "Mes repères", placeholder: "Sur quel temps il part, la variante de mon prof, le piège à éviter…", maxlength: "2000" });
@@ -705,19 +670,21 @@ function ouvrirFormulaireStep(id, options = {}) {
     const nouveauCreateur = prive ? null : el("button", { type: "button", class: "bouton-secondaire",
       onclick: () => ouvrirCreateurRapide((nouvelId) => remplirCreateurs(nouvelId)) }, "+ Nouveau créateur");
 
-    const choixEpoque = el("select", { "aria-label": "Époque" },
-      el("option", { value: "", text: "— Pas encore renseignée —" }),
-      ...Object.entries(EPOQUES).map(([cle, n]) => el("option", { value: cle, text: n, selected: s && s.epoque === cle })));
+    // Époque : Old · Middle · New · ? (comme Female / Male / Neutre)
+    let epoque = s ? s.epoque || null : null;
+    const segEpoque = el("div", { class: "segments quatre", role: "group", "aria-label": "Époque" });
 
     let etiquette = s ? s.etiquette : null;
     let sousCategorie = s ? s.sous_categorie || null : null;
     const segEtiquette = el("div", { class: "segments quatre", role: "group", "aria-label": "Female, male ou neutre" });
     const zoneSousCat = el("div", { class: "formulaire" });
     function dessinerEtiquette() {
+      segEpoque.replaceChildren(...[["old_school", "Old"], ["middle_school", "Middle"], ["new_school", "New"], [null, "?"]].map(([cle, n]) =>
+        el("button", { type: "button", "aria-pressed": epoque === cle ? "true" : "false", onclick: () => { epoque = cle; dessinerEtiquette(); } }, n)));
       segEtiquette.replaceChildren(...[["gyal", "Female"], ["man", "Male"], ["neutre", "Neutre"], [null, "?"]].map(([cle, n]) =>
         el("button", { type: "button", "aria-pressed": etiquette === cle ? "true" : "false", onclick: () => { etiquette = cle; dessinerEtiquette(); } }, n)));
       // Sous-catégories de l'étiquette choisie (une au plus ; retoucher l'enlève)
-      const choix = App.donnees.sousCategories.filter((sc) => sc.etiquette === etiquette);
+      const choix = App.donnees.sousCategories.filter((sc) => (sc.etiquette && sc.etiquette === etiquette) || (sc.epoque && sc.epoque === epoque));
       if (!choix.some((sc) => sc.cle === sousCategorie)) sousCategorie = null;
       zoneSousCat.replaceChildren();
       zoneSousCat.hidden = !choix.length;
@@ -739,23 +706,22 @@ function ouvrirFormulaireStep(id, options = {}) {
 
     const enregistrer = el("button", { type: "submit", class: "bouton-principal" }, "Enregistrer");
 
-    c.append(
+    c.append(...[   // (les « null » sont enlevés : append les écrirait en texte)
       el("div", { class: "feuille-haut" }, App.boutonRetour("Annuler")),
       el("h1", { text: s ? "Modifier le step" : "Nouveau step" }),
       prive ? el("p", { class: "petit toi-seule" }, icone(ICONES.cadenas, 13, 2.4), "Rien que pour toi : personne d'autre ne le voit, profs comprises.") : null,
-      f);
+      f].filter(Boolean));
     f.append(...[
       el("label", {}, "Nom *", nom),
       el("label", {}, "Autres noms ou orthographes", autres),
       el("label", {}, "Créé par", choixCreateur), prive ? zoneTexte : el("div", { class: "ligne-boutons" }, nouveauCreateur),
-      el("label", {}, "Époque", choixEpoque),
+      el("div", { class: "formulaire" }, el("span", { class: "aide", text: "Époque" }), segEpoque),
       el("div", { class: "formulaire" }, el("span", { class: "aide", text: "Female, male ou neutre" }), segEtiquette),
       zoneSousCat,
       el("label", {}, "Année (facultatif)", annee),
       el("label", {}, "Décomposition", decomposition),
       el("label", {}, "Chanson ou riddim", chanson),
       el("label", {}, "Liens vidéo", liens, el("span", { class: "aide", text: "Instagram, YouTube, Drive… un par ligne, commençant par https://" })),
-      prive ? null : el("label", {}, "Note sur l'attribution", note),
       prive ? null : el("label", {}, "Sources", sources),
       prive ? null : el("label", { class: "interrupteur" }, "À vérifier", aVerifier),
       zoneErreur,
@@ -788,7 +754,7 @@ function ouvrirFormulaireStep(id, options = {}) {
         autres_noms: autres.value.trim() || null,
         createur_id: choixCreateur.value && choixCreateur.value !== AUTRE ? Number(choixCreateur.value) : null,
         createur_texte: prive && choixCreateur.value === AUTRE ? createurTexte.value.trim() || null : null,
-        epoque: choixEpoque.value || null,
+        epoque,
         etiquette,
         sous_categorie: sousCategorie,
         annee: valeurAnnee,
