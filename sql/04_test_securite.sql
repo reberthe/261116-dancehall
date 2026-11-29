@@ -308,6 +308,52 @@ begin
   comptes := comptes || text 'Élève 2'; noms := noms || text 'ne voit plus le step'; oks := oks || ok;
 
   reset role;
+  -- =================== PROF ÉLÈVE : la prof A coche la prof B à son cours (5f) ===================
+  perform set_config('request.jwt.claim.sub', prof_a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_a, 'role', 'authenticated', 'session_id', s_prof_a)::text, true);
+  set local role authenticated;
+  begin insert into public.cours_eleves (cours_id, eleve) values (id_cours_donne, prof_b); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Prof A'; noms := noms || text 'coche la prof B présente à son cours'; oks := oks || ok;
+
+  reset role;
+  -- =================== PROF ÉLÈVE : prof B présente au cours de la prof A ===================
+  perform set_config('request.jwt.claim.sub', prof_b::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_b, 'role', 'authenticated', 'session_id', s_prof_b)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.cours where id = id_cours_donne; ok := (nb = 1);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'voit le cours de la prof A'; oks := oks || ok;
+  select count(*) into nb from public.cours_steps where cours_id = id_cours_donne; ok := (nb >= 1);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'voit ses steps'; oks := oks || ok;
+  select count(*) into nb from public.cours_eleves where cours_id = id_cours_donne and eleve <> prof_b; ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'voit seulement sa propre présence'; oks := oks || ok;
+  update public.cours set salle = 'x' where id = id_cours_donne; get diagnostics nb = row_count; ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas le modifier'; oks := oks || ok;
+  begin insert into public.cours_eleves (cours_id, eleve) values (id_cours_donne, eleve2); ok := false; exception when others then ok := true; end;
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne peut pas y cocher une élève'; oks := oks || ok;
+  begin insert into public.notes_cours (cours_id, notes) values (id_cours_donne, '__test__ note prof B'); ok := true; exception when others then ok := false; end;
+  comptes := comptes || text 'Prof B'; noms := noms || text 'écrit sa note sur ce cours'; oks := oks || ok;
+  select count(*) into nb from public.notes_cours where cours_id = id_cours_donne and personne = prof_a; ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne voit pas la note de la prof A'; oks := oks || ok;
+
+  reset role;
+  -- =================== PROF ÉLÈVE : la prof A décoche la prof B ===================
+  perform set_config('request.jwt.claim.sub', prof_a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_a, 'role', 'authenticated', 'session_id', s_prof_a)::text, true);
+  set local role authenticated;
+  delete from public.cours_eleves where cours_id = id_cours_donne and eleve = prof_b; get diagnostics nb = row_count; ok := (nb = 1);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'décoche la prof B'; oks := oks || ok;
+  select count(*) into nb from public.notes_cours where cours_id = id_cours_donne and personne = prof_b; ok := (nb = 0);
+  comptes := comptes || text 'Prof A'; noms := noms || text 'ne voit pas la note de la prof B'; oks := oks || ok;
+
+  reset role;
+  -- =================== PROF ÉLÈVE : prof B après le retrait ===================
+  perform set_config('request.jwt.claim.sub', prof_b::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', prof_b, 'role', 'authenticated', 'session_id', s_prof_b)::text, true);
+  set local role authenticated;
+  select count(*) into nb from public.cours where id = id_cours_donne; ok := (nb = 0);
+  comptes := comptes || text 'Prof B'; noms := noms || text 'ne voit plus le cours de la prof A'; oks := oks || ok;
+
+  reset role;
   -- =================== APPAREILS : élève 2 sur un appareil non enregistré ===================
   perform set_config('request.jwt.claim.sub', eleve2::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', eleve2, 'role', 'authenticated', 'session_id', gen_random_uuid())::text, true);
