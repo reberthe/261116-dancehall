@@ -47,7 +47,7 @@ const estAMoiCours = (c) => c.personne === App.uid;
 const coursModifiable = (c) => App.peutEcrirePrive() && (estAMoiCours(c) || (estDonne(c) && App.estAdmin()));
 // Ce qu'on écrit en haut du ticket et de la fiche
 function etiquetteCours(c) {
-  if (!estDonne(c)) return "Cours perso";
+  if (!estDonne(c)) return App.estEditrice() ? "Cours suivi" : "Cours perso";
   if (estAMoiCours(c)) return "Ton cours";
   return "Cours de " + (c.prof_texte || "?");
 }
@@ -58,9 +58,18 @@ function createurParNom(texte) {
   return cle ? App.donnees.createurs.find((c) => sansAccents(c.nom) === cle) || null : null;
 }
 
+// Emma et les profs : deux rubriques. « Cours donnés » (les siens ; pour Emma, aussi ceux des profs)
+// et « Cours suivis » (ses cours perso : stages, cours d'autres profs…)
+const cleRubriqueCours = () => "rubrique_cours:" + empreinte(App.email || "");
+const rubriqueCours = () => (App.estEditrice() ? (lireLocal(cleRubriqueCours(), "donnes") === "suivis" ? "suivis" : "donnes") : null);
+// Un cours donné où j'étais présente (cours d'une autre prof) compte comme un cours suivi
+const jEtaisLa = (c) => estDonne(c) && !estAMoiCours(c) && App.donnees.coursEleves.some((ce) => ce.cours_id === c.id && ce.eleve === App.uid);
+const dansRubrique = (c, rubrique) => !rubrique || (rubrique === "donnes") === (estDonne(c) && !jEtaisLa(c));
+
 function coursFiltres() {
   const mots = sansAccents(rechercheCours).split(/\s+/).filter(Boolean);
-  return App.donnees.cours.filter((c) => {
+  const rubrique = rubriqueCours();
+  return App.donnees.cours.filter((c) => dansRubrique(c, rubrique)).filter((c) => {
     if (!mots.length) return true;
     const texte = sansAccents([c.titre, nomProf(c), c.prof_texte, c.salle, notesDuCours(c.id), ...stepsDuCours(c.id).map((x) => x.nom)].join(" "));
     return mots.every((m) => texte.includes(m));
@@ -69,9 +78,21 @@ function coursFiltres() {
 
 // ---------- Liste ----------
 function dessinerCours(contenu) {
-  const sous = App.estEleve() ? "Les cours où tu étais, et tes cours à toi" : App.estAdmin() ? "Tes cours, et les cours donnés par les profs" : "Tes cours donnés, et tes cours à toi";
+  const rubrique = rubriqueCours();
+  const sous = App.estEleve() ? "Les cours où tu étais, et tes cours à toi"
+    : rubrique === "suivis" ? "Les cours que tu as suivis : stages, autres profs…"
+    : App.estAdmin() ? "Tes cours donnés, et ceux des profs" : "Les cours que tu as donnés";
   contenu.append(App.entete({ titre: "Cours", surtitre: "Mes sessions", sous: el("span", { class: "sous-entete", text: sous }) },
-    App.peutEcrirePrive() ? el("button", { type: "button", class: "bouton-rond", "aria-label": "Noter un cours", onclick: () => ouvrirFormulaireCours(null) }, icone(ICONES.plus, 22, 2.6)) : null));
+    App.peutEcrirePrive() ? el("button", { type: "button", class: "bouton-rond", "aria-label": "Noter un cours",
+      onclick: () => ouvrirFormulaireCours(null, rubrique === "suivis" ? "perso" : null) }, icone(ICONES.plus, 22, 2.6)) : null));
+
+  // Cours donnés | Cours suivis (Emma et les profs)
+  if (rubrique) {
+    const changer = (choix) => { ecrireLocal(cleRubriqueCours(), choix); App.redessiner(); window.scrollTo(0, 0); };
+    contenu.append(el("div", { class: "segments deux choix-rubrique", role: "group", "aria-label": "Rubrique" },
+      el("button", { type: "button", "aria-pressed": rubrique === "donnes" ? "true" : "false", onclick: () => changer("donnes") }, "Cours donnés"),
+      el("button", { type: "button", "aria-pressed": rubrique === "suivis" ? "true" : "false", onclick: () => changer("suivis") }, "Cours suivis")));
+  }
 
   const champ = el("input", { type: "search", placeholder: "Un prof, une salle, un step…", "aria-label": "Rechercher un cours",
     value: rechercheCours, autocomplete: "off" });
@@ -84,6 +105,12 @@ function dessinerCours(contenu) {
   function dessinerListe() {
     const cours = coursFiltres();
     liste.replaceChildren();
+    if (rubrique && !App.donnees.cours.some((c) => dansRubrique(c, rubrique))) {
+      liste.append(el("div", { class: "vide", text: rubrique === "suivis"
+        ? "Pas encore de cours suivi. Touche + pour noter un stage ou un cours d'une autre prof."
+        : "Pas encore de cours donné. Touche + pour noter ton premier cours." }));
+      return;
+    }
     if (!App.donnees.cours.length) {
       liste.append(el("div", { class: "vide", text: App.estEleve()
         ? "Pas encore de cours. Les cours où ta prof t'a cochée apparaissent ici tout seuls ; touche + pour noter un cours à toi."
@@ -238,12 +265,13 @@ async function sauverNotesCours(coursId, texte) {
 }
 
 // ---------- Présences (tiroir) : cocher les élèves présentes ----------
-// Les élèves cochées voient tout de suite les steps et les créateurs du cours
-function choixEleves(cochees) {
+// Les élèves cochées voient tout de suite les steps et les créateurs du cours.
+// Une prof peut aussi être élève dans le cours d'une autre prof (5f) ; jamais dans son propre cours.
+function choixEleves(cochees, profDuCours) {
   const zone = el("div", { class: "presences" });
-  const recherche = el("input", { type: "search", placeholder: "Chercher une élève", "aria-label": "Chercher une élève", autocomplete: "off" });
+  const recherche = el("input", { type: "search", placeholder: "Chercher", "aria-label": "Chercher une élève ou une prof", autocomplete: "off" });
   const liste = el("div", { class: "bloc-lignes" });
-  const eleves = App.donnees.membresListe.filter((m) => m.role === "eleve" || cochees.has(m.id));
+  const eleves = App.donnees.membresListe.filter((m) => ((m.role === "eleve" || m.role === "prof") && m.id !== profDuCours) || cochees.has(m.id));
   function dessiner() {
     const mots = sansAccents(recherche.value).split(/\s+/).filter(Boolean);
     liste.replaceChildren();
@@ -251,7 +279,8 @@ function choixEleves(cochees) {
       const caseEleve = el("input", { type: "checkbox", checked: cochees.has(m.id), "aria-label": m.prenom });
       caseEleve.addEventListener("change", () => { if (caseEleve.checked) cochees.add(m.id); else cochees.delete(m.id); compte.textContent = pluriel(cochees.size, "présente"); });
       liste.append(el("label", { class: "ligne ligne-eleve" }, el("span", { class: "avatar-initiales", "aria-hidden": "true", text: m.prenom.slice(0, 2).toUpperCase() }),
-        el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: m.prenom })), caseEleve));
+        el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: m.prenom })),
+        m.role === "prof" ? el("span", { class: "puce", text: "Prof" }) : null, caseEleve));
     }
     if (!liste.childNodes.length) liste.append(el("p", { class: "petit", text: eleves.length ? "Personne ne s'appelle comme ça." : "Pas encore d'élève inscrite (Emma crée les comptes)." }));
   }
@@ -292,19 +321,19 @@ function ouvrirPresences(coursId) {
       el("span", { class: "tiroir-poignee", "aria-hidden": "true" }),
       el("div", { class: "tiroir-titre" }, el("h1", { text: "Qui était là ?" }),
         el("button", { type: "button", class: "lien-fermer", onclick: App.fermerFeuille }, "Fermer")),
-      choixEleves(cochees),
+      choixEleves(cochees, (App.donnees.cours.find((x) => x.id === coursId) || {}).personne),
       el("p", { class: "aide" }, icone(ICONES.cadenas, 12, 2.4), " Seules les profs et Emma voient la liste des élèves."),
       el("div", { class: "ligne-boutons" }, valider));
   });
 }
 
 // ---------- Formulaire (nouveau cours ou modification) ----------
-function ouvrirFormulaireCours(id) {
+function ouvrirFormulaireCours(id, typeDepart = null) {
   const cours = id ? App.donnees.cours.find((x) => x.id === id) : null;
   if (id && !cours) { message("Ce cours n'existe plus.", true); return; }
   const dateOuverture = cours ? cours.modifie_le : null;
   // Emma et les profs choisissent : cours donné (par défaut) ou cours perso ; une élève note seulement des cours perso
-  let type = cours ? cours.type : App.estEditrice() ? "donne" : "perso";
+  let type = cours ? cours.type : !App.estEditrice() ? "perso" : typeDepart || "donne";
 
   App.ouvrirFeuille((c) => {
     const f = el("form", { class: "formulaire", novalidate: true });
@@ -412,7 +441,7 @@ function ouvrirFormulaireCours(id) {
     const segType = el("div", { class: "segments deux", role: "group", "aria-label": "Sorte de cours" });
     const zoneChamps = el("div", { class: "formulaire" });
     function dessinerChamps() {
-      segType.replaceChildren(...[["donne", "Cours donné"], ["perso", "Cours perso"]].map(([cle, n]) =>
+      segType.replaceChildren(...[["donne", "Cours donné"], ["perso", "Cours suivi"]].map(([cle, n]) =>
         el("button", { type: "button", "aria-pressed": type === cle ? "true" : "false", onclick: () => {
           type = cle;
           if (type === "donne") for (let i = choisis.length - 1; i >= 0; i--) { const st = App.donnees.steps.find((x) => x.id === choisis[i].stepId); if (st && st.proprietaire) choisis.splice(i, 1); }
@@ -425,7 +454,7 @@ function ouvrirFormulaireCours(id) {
         el("label", {}, "Salle", salle),
         el("div", { class: "bloc" }, el("h2", { text: type === "donne" ? "Steps partagés" : "Steps vus" }), zoneChoisis, rechercheStep, resultats),
         type === "donne" ? el("div", { class: "bloc" }, el("h2", { text: "Créateurs abordés" }), zoneAbordes, rechercheCreateur, resultatsCreateurs) : null,
-        type === "donne" ? el("div", { class: "bloc" }, el("h2", { text: "Élèves présentes" }), choixEleves(cochees),
+        type === "donne" ? el("div", { class: "bloc" }, el("h2", { text: "Élèves présentes" }), choixEleves(cochees, cours ? cours.personne : App.uid),
           el("p", { class: "aide", text: "Les présentes voient les steps, les créateurs abordés et le lien de la choré." })) : null,
         el("label", {}, "Lien de la choré", lien, type === "donne" ? el("span", { class: "aide", text: "Visible par les élèves présentes." }) : null),
         el("label", {}, "Mes notes (toi seule)", notes),

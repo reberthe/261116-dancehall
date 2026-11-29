@@ -41,7 +41,7 @@ Tout le reste est dans les scripts `sql/`.
 13. `sql/15_acces_steps.sql` : donner accès à un step sans passer par un cours.
 14. `sql/16_vider_champs_createurs.sql` : vide autres noms, année de début, histoire et liens des créateurs (retirés de l'appli en 5d). Doit afficher `encore_remplis = 0`.
 15. `sql/17_vider_note_attribution.sql` : vide les notes d'attribution des steps (retirées de l'appli en 5e). Doit afficher `encore_remplies = 0`.
-16. `sql/04_test_securite.sql` : 99 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
+16. `sql/04_test_securite.sql` : 110 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
 
 ⚠️ Si on relance un script plus ancien (01, 02, 03, 06, 07, 08, 11…), relancer ensuite `13_profs_eleves.sql`, `14_appareils.sql` puis `15_acces_steps.sql` : ce sont eux qui posent les règles d'accès finales. Relancés seuls, les anciens scripts ne donnent jamais plus d'accès (les élèves voient moins, jamais plus), mais l'appli peut ne plus marcher.
 
@@ -97,6 +97,15 @@ Dans Supabase → SQL Editor, dans cet ordre :
 - Plus de « Niveau » ni d'« À travailler » (fiche, listes, filtres, dé). Les valeurs déjà choisies restent en base mais ne s'affichent plus.
 - Aide élève : textes revus.
 - Après une restauration d'une sauvegarde d'avant la 5e : relancer `07_sous_categories.sql` puis `17_vider_note_attribution.sql`.
+
+## 🎟️ Cours donnés et cours suivis (version 5f)
+
+- Onglet Cours, pour Emma et les profs : **« Cours donnés | Cours suivis »** en haut (le téléphone garde le dernier choix).
+  - Cours donnés : les cours qu'elle a donnés (Emma : aussi ceux de toutes les profs).
+  - Cours suivis : ses cours à elle (stages, autres profs…) et les cours d'une autre prof où elle a été cochée présente.
+- Le + crée un cours de la rubrique ouverte (« Cours donné » ou « Cours suivi », on peut changer dans le formulaire). La recherche reste dans la rubrique ouverte.
+- **Une prof peut être élève** dans le cours d'une autre prof : elle apparaît dans « Qui était là ? » avec l'étiquette « Prof » (jamais dans son propre cours ; Emma n'y est pas). Cochée, elle voit le cours comme une élève (steps, créateurs abordés, choré, ses notes à elle), sans pouvoir le modifier ; ses steps entrent dans sa bibliothèque. Rien à changer dans la base : le test 04 le vérifie.
+- Élèves : rien ne change (une seule liste).
 
 ## 📱 Appareils (script 14)
 
