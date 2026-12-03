@@ -64,6 +64,11 @@ begin
     select c.* from jsonb_populate_recordset(null::public.cours_eleves, d->'cours_eleves') c
     where exists (select 1 from prive.membres m where m.id = c.eleve);
   insert into public.cours_createurs select * from jsonb_populate_recordset(null::public.cours_createurs, d->'cours_createurs');
+  if to_regclass('public.cours_invites') is not null then   -- (5h)
+    execute $i$insert into public.cours_invites
+      select x.* from jsonb_populate_recordset(null::public.cours_invites, coalesce($1->'cours_invites', '[]')) x
+      where exists (select 1 from prive.membres m where m.id = x.personne)$i$ using d;
+  end if;
   insert into public.notes_cours
     select x.* from jsonb_populate_recordset(null::public.notes_cours, d->'notes_cours') x
     where exists (select 1 from prive.membres m where m.id = x.personne);
