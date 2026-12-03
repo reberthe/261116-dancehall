@@ -497,6 +497,7 @@ label.ligne.ligne-eleve { flex-direction: row; align-items: center; gap: 14px; m
 /* Ticket (5g2) : programme en tampon rose, prof en grand, titre en gras noir dessous */
 .t-prog { font-size: 15px; letter-spacing: 1.5px; padding: 4px 7px 2px; border: 2px solid var(--magenta); color: var(--magenta); border-radius: 5px; transform: rotate(-4deg); }
 .t-sep { display: none; }
+.t-nom { font-size: 20px; }   /* le prénom de la prof un peu plus petit que le titre en grand (5h2) */
 .ticket-titre { font-size: 16px; font-weight: 700; color: var(--encre); }
 .ticket-attente { font-size: 12px; font-weight: 700; color: var(--magenta); }
 
