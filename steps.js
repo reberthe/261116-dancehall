@@ -58,7 +58,8 @@ function sousTitreStep(s) {
 
 // Mes cours à moi (les miens, ou les cours donnés où j'étais) : pas ceux des profs qu'Emma voit en plus
 function estMonCours(c) {
-  return c.personne === App.uid || App.donnees.coursEleves.some((ce) => ce.cours_id === c.id && ce.eleve === App.uid);
+  return c.personne === App.uid || App.donnees.coursEleves.some((ce) => ce.cours_id === c.id && ce.eleve === App.uid)
+    || App.donnees.coursInvites.some((ci) => ci.cours_id === c.id && ci.personne === App.uid);
 }
 
 
@@ -174,6 +175,12 @@ function ouvrirAjout() {
 }
 
 // Une ligne de step. biblio : { ma, vus, ids } (ma = on est dans ma bibliothèque)
+// Vidéo du step (liens de la fiche) ou ma vidéo à moi (5g) : un petit repère à côté du nom
+function aDesVideos(s) {
+  const p = App.aEspacePrive() ? App.donnees.perso.get(s.id) : null;
+  return (s.liens || []).some((l) => LIEN_VALIDE.test(l)) || !!(p && p.video && LIEN_VALIDE.test(p.video));
+}
+
 function ligneDeStep(s, avecCreateur, biblio) {
   const sc = App.sousCategorie(s.sous_categorie);
   const prive = App.estAMoi(s);
@@ -190,7 +197,8 @@ function ligneDeStep(s, avecCreateur, biblio) {
   return el("button", { type: "button", class: "ligne", onclick: () => ouvrirFicheStep(s.id) },
     avecCreateur ? pastilleStep(s) : lettre(s.etiquette, { petite: true }),
     el("span", { class: "ligne-texte" },
-      el("span", { class: "ligne-titre", text: s.nom }),
+      el("span", { class: "ligne-titre" }, s.nom,
+        aDesVideos(s) ? el("span", { class: "repere-video", role: "img", "aria-label": "vidéo disponible", title: "Vidéo disponible" }, icone(ICONES.video, 15, 2.2)) : null),
       el("span", { class: "ligne-sous", text: sous })),
     prive ? el("span", { class: "repere-prive" }, icone(ICONES.cadenas, 11, 2.6), "Privé") : null,
     biblio && !biblio.ma && biblio.ids.has(s.id)

@@ -41,8 +41,8 @@ Tout le reste est dans les scripts `sql/`.
 13. `sql/15_acces_steps.sql` : donner accès à un step sans passer par un cours.
 14. `sql/16_vider_champs_createurs.sql` : vide autres noms, année de début, histoire et liens des créateurs (retirés de l'appli en 5d). Doit afficher `encore_remplis = 0`.
 15. `sql/17_vider_note_attribution.sql` : vide les notes d'attribution des steps (retirées de l'appli en 5e). Doit afficher `encore_remplies = 0`.
-16. `sql/18_programme_validation.sql` : programme d'un cours, et cours suivis d'Emma envoyés à la prof pour validation. Doit afficher « ok : programme, demandes de validation (… en attente) ».
-17. `sql/04_test_securite.sql` : 132 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
+16. `sql/18_programme_validation.sql` : programme d'un cours, cours suivis d'Emma envoyés à la prof pour validation, invitations à un cours suivi. Doit afficher « ok : programme, demandes de validation (… en attente), invitations (…) ».
+17. `sql/04_test_securite.sql` : 156 vérifications, toutes les lignes doivent être `ok = true`. Il faut 1 admin, 2 profs et 2 élèves.
 
 ⚠️ Si on relance un script plus ancien (01, 02, 03, 06, 07, 08, 11…), relancer ensuite `13_profs_eleves.sql`, `14_appareils.sql`, `15_acces_steps.sql` puis `18_programme_validation.sql` : ce sont eux qui posent les règles d'accès finales. Relancés seuls, les anciens scripts ne donnent jamais plus d'accès (les élèves voient moins, jamais plus), mais l'appli peut ne plus marcher.
 
@@ -115,7 +115,17 @@ Dans Supabase → SQL Editor, dans cet ordre :
 - La prof le voit dans Cours donnés → **« À valider »** :
   - « Valider » : il devient son cours donné (mêmes date, titre, programme, salle, choré, steps communs ; un step privé d'Emma en est retiré), Emma y est cochée présente et garde ses notes ;
   - « Pas mon cours » : il reste dans les cours suivis d'Emma et ne lui est plus proposé (sauf si Emma change la prof).
+- Ticket d'un cours (5g2) : le programme en tampon rose, la prof en grand à côté (« DCS JADE »), le titre en gras noir dessous ; la salle (épingle) et « En attente de … » (horloge) sur une ligne. Sans programme ni prof : le titre en grand. Fiche : « DCS · JADE » en haut, puis la date.
+- Steps (5g) : un petit repère vidéo noir à droite du nom quand le step a une vidéo (lien en https dans sa fiche) ou quand j'ai mis « Ma vidéo ».
 - La base l'impose : seule Emma peut envoyer un cours, seulement à une prof ; seule cette prof peut répondre ; elle ne voit que les steps communs du cours, jamais les notes d'Emma (test 04).
+
+## 👯 Inviter à un cours suivi (version 5h, script 18)
+
+- Emma ou une prof, dans un de ses **cours suivis** (stage, cours d'une autre prof…) : bloc **« Avec qui ? »** pour cocher qui y était aussi (tout le monde sauf elle).
+- L'invitée voit le cours dans ses cours suivis avec « Invitée par Emma » : date, titre, programme, prof, salle, choré, et ses notes à elle. Elle peut le **retirer de ses cours**. Elle ne le modifie pas et n'invite personne.
+- **Une invitation n'ouvre aucun step** : l'invitée ne voit dans ce cours que les steps qu'elle voit déjà (jamais un step privé). Les élèves ne peuvent pas inviter (elles ne voient pas la liste des membres).
+- Si Emma envoie ce cours à la prof et qu'elle le valide, les invitées deviennent présentes dans son cours donné (la prof peut en décocher).
+- La base l'impose (test 04) ; les invitations sont dans la sauvegarde (`09`) et la restauration (`10`).
 
 ## 📱 Appareils (script 14)
 

@@ -30,6 +30,7 @@ function donneesVides() {
     cours: [],                  // mes cours + les cours donnés où j'étais (+ pour Emma, les cours donnés des profs)
     coursSteps: [],             // steps de ces cours
     coursEleves: [],            // présences : celles de mes cours donnés, ou ma propre ligne
+    coursInvites: [],           // invitées d'un cours suivi (5h) : celles de mes cours, ou ma propre ligne
     coursCreateurs: [],         // créateurs abordés dans ces cours
     notesCours: new Map(),      // cours_id → mes notes sur ce cours
     accesSteps: [],             // accès directs à un step (sql/15) : tous pour Emma et les profs, les siens pour une élève
@@ -114,6 +115,8 @@ const ICONES = {
   loupe: "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14M20 20l-3.5-3.5",
   lien: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   cadenas: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z",
+  horloge: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2",
+  video: "M3 7h12v10H3zM15 10.5l6-3.5v10l-6-3.5",
   steps: "M9 18V5l11-2v13M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6M17 13a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
   carte: "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 7a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5",
   cours: "M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2M3 10h18M8 3v4M16 3v4",
@@ -306,11 +309,12 @@ App.chargerTout = async function () {
   App.donnees.lieux = lieux;
   App.donnees.membres = membres;
   // Espace privé de la personne connectée (la base ne renvoie que ses lignes)
-  const [perso, cours, coursSteps, coursEleves, coursCreateurs, notesCours, accesSteps, modifs, membresListe] = await Promise.all([
+  const [perso, cours, coursSteps, coursEleves, coursInvites, coursCreateurs, notesCours, accesSteps, modifs, membresListe] = await Promise.all([
     toutLire("perso_steps", COLONNES_PERSO),
     toutLire("cours", "id, personne, type, titre, programme, jour, prof_texte, prof_createur_id, salle, lien_chore, proposee_a, proposition_refusee, modifie_le", "id"),
     toutLire("cours_steps", "id, cours_id, step_id, nom_step", "id"),
     toutLire("cours_eleves", "cours_id, eleve"),
+    toutLire("cours_invites", "cours_id, personne, prenom_invitant"),
     toutLire("cours_createurs", "cours_id, createur_id"),
     toutLire("notes_cours", "cours_id, notes, modifie_le"),
     toutLire("acces_steps", "step_id, eleve, donne_par, prenom_donneur, donne_le"),
@@ -320,6 +324,7 @@ App.chargerTout = async function () {
   App.donnees.cours = cours;
   App.donnees.coursSteps = coursSteps;
   App.donnees.coursEleves = coursEleves;
+  App.donnees.coursInvites = coursInvites;
   App.donnees.coursCreateurs = coursCreateurs;
   App.donnees.notesCours = new Map(notesCours.map((n) => [n.cours_id, n]));
   App.donnees.membresListe = membresListe;
@@ -489,7 +494,7 @@ const AIDE = {
   eleve: [
     ["Tes steps", "« Ma bibliothèque » contient les steps des cours où ta prof t'a cochée, ceux qu'une prof t'a partagés (« Partagé par… ») et les steps que tu as toi-même ajoutés (« Privé »)."],
     ["Ajouter un step", "Le + crée un step dans ta bibliothèque : personne d'autre ne le voit, profs comprises."],
-    ["Tes cours", "Onglet Cours : les cours où tu étais (« Tu étais là ») et tes cours à toi. Tes notes sur un cours sont pour toi seule."],
+    ["Tes cours", "Onglet Cours : les cours où tu étais (« Tu étais là »), ceux où on t'a invitée (« Invitée par… », tu peux les retirer) et tes cours à toi. Tes notes sur un cours sont pour toi seule."],
     ...AIDE_COMMUNE,
     ["Tes appareils", "2 au maximum (Safari et l'appli installée comptent pour deux). Installe l'appli depuis Safari (Partager → Sur l'écran d'accueil) et connecte-toi dans l'appli. Pour changer de téléphone, déconnecte-toi d'abord de l'ancien."],
   ],
@@ -497,6 +502,7 @@ const AIDE = {
     ["La base commune", "Steps → « Commune » : toute la base. Le + ajoute un step, un step à toi (privé), une personne ou un crew (avec ses steps)."],
     ["Donner un cours", "Cours → + → « Cours donné » : coche les élèves présentes, les steps partagés et les créateurs abordés. Elles les voient tout de suite. Décocher une élève lui retire l'accès."],
     ["Donner accès sans cours", "Fiche d'un step → « Donner accès » : coche des élèves. Tu ne retires que les accès que tu as donnés."],
+    ["Inviter à un cours suivi", "Dans un cours suivi (stage, cours d'une autre prof…), « Avec qui ? » : coche qui y était aussi. Elles le voient dans leurs cours suivis, avec leurs notes à elles ; ça ne leur ouvre pas de nouveaux steps."],
     ["Cours à valider", "Quand Emma note un cours que tu as donné, il arrive dans Cours → Cours donnés → « À valider ». « Valider » l'ajoute à tes cours donnés ; « Pas mon cours » le laisse à Emma."],
     ["Ce que tu ne fais pas", "Supprimer une fiche (step, créateur, lieu…) : demande à Emma. Tu ne vois pas les cours des autres profs."],
     ...AIDE_COMMUNE,

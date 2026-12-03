@@ -314,7 +314,8 @@ body.avec-carte #contenu { padding: 0; }
 .trous::before { top: -9px; }
 .trous::after { bottom: -9px; }
 .ticket-corps { flex: 1; min-width: 0; border-radius: 0 16px 16px 0; background: var(--blanc); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
-.ticket-prof { font: 400 19px/1.1 var(--affiche); letter-spacing: 0.6px; text-transform: uppercase; overflow-wrap: anywhere; }
+.ticket-prof { font: 400 24px/1 var(--affiche); letter-spacing: 0.6px; text-transform: uppercase; overflow-wrap: anywhere;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }   /* 5g2 : programme (tampon) · prof */
 .ticket-salle { font-size: 12.5px; color: var(--gris); }
 .puces.petites { gap: 6px; }
 .puces.petites .puce { height: 26px; padding: 0 10px; font-size: 12.5px; background: var(--sable); }
@@ -482,8 +483,22 @@ label.ligne.ligne-eleve { flex-direction: row; align-items: center; gap: 14px; m
 .photo-step.inconnu img { border-style: dashed; }
 
 /* Programme et cours à valider (5g) */
-.ticket-attente { font-size: 12px; font-weight: 700; color: var(--vert); }
 .bloc.a-valider { border: 1.5px solid var(--or); display: flex; flex-direction: column; gap: 10px; }
 .a-valider .proposition { display: flex; flex-direction: column; gap: 8px; }
 .filtres.suggestions { flex-wrap: wrap; margin-top: 2px; }
-.aide.attente { color: var(--vert); font-weight: 600; }
+.aide.attente { color: var(--magenta); font-weight: 600; }
+.ligne-programme { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 2px; color: var(--gris); text-transform: uppercase; }
+
+/* Ticket : méta (salle, attente) avec icônes */
+.ticket-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ticket-salle, .ticket-attente { display: inline-flex; align-items: center; gap: 4px; }
+.ticket-salle svg { color: var(--gris); }
+
+/* Ticket (5g2) : programme en tampon rose, prof en grand, titre en gras noir dessous */
+.t-prog { font-size: 15px; letter-spacing: 1.5px; padding: 4px 7px 2px; border: 2px solid var(--magenta); color: var(--magenta); border-radius: 5px; transform: rotate(-4deg); }
+.t-sep { display: none; }
+.ticket-titre { font-size: 16px; font-weight: 700; color: var(--encre); }
+.ticket-attente { font-size: 12px; font-weight: 700; color: var(--magenta); }
+
+/* Repère « vidéo disponible » à droite du nom d'un step (5g) */
+.repere-video { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--encre); }

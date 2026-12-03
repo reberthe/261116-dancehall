@@ -32,6 +32,10 @@ function stepsDuCours(coursId) {
     .sort((a, b) => a.nom.localeCompare(b.nom, "fr"));
 }
 const elevesDuCours = (coursId) => App.donnees.coursEleves.filter((ce) => ce.cours_id === coursId).map((ce) => ce.eleve);
+// Invitées d'un cours suivi (5h) : Emma ou une prof invite qui elle veut ; l'invitée le voit dans ses cours suivis
+const invitesDuCours = (coursId) => App.donnees.coursInvites.filter((ci) => ci.cours_id === coursId).map((ci) => ci.personne);
+const estInvitee = (c) => !estDonne(c) && c.personne !== App.uid && App.donnees.coursInvites.some((ci) => ci.cours_id === c.id && ci.personne === App.uid);
+const invitePar = (c) => (App.donnees.coursInvites.find((ci) => ci.cours_id === c.id && ci.personne === App.uid) || {}).prenom_invitant || "?";
 const createursDuCours = (coursId) => App.donnees.coursCreateurs.filter((cc) => cc.cours_id === coursId)
   .map((cc) => App.createur(cc.createur_id)).filter(Boolean).sort(parNom);
 const notesDuCours = (coursId) => (App.donnees.notesCours.get(coursId) || {}).notes || "";
@@ -50,6 +54,25 @@ function etiquetteCours(c) {
   if (!estDonne(c)) return App.estEditrice() ? "Cours suivi" : "Cours perso";
   if (estAMoiCours(c)) return "Ton cours";
   return "Cours de " + (c.prof_texte || "?");
+}
+
+// Programme · prof, sur une ligne (ticket et fiche) : « DCS · Jade », « E&P · Ton cours », « DCS · Cours de Jade »
+function enTeteCours(c) {
+  return [c.programme, estDonne(c) ? etiquetteCours(c) : nomProf(c)].filter(Boolean).join(" · ");
+}
+
+// Les morceaux du grand texte : le programme et la prof séparés (pour les colorer à part)
+function morceauxGrand(c) {
+  const prof = estDonne(c) ? (estAMoiCours(c) ? "" : c.prof_texte) : nomProf(c);
+  return [c.programme ? el("span", { class: "t-prog", text: c.programme }) : null,
+    c.programme && prof ? el("span", { class: "t-sep", text: " · " }) : null,
+    prof ? el("span", { class: "t-nom", text: prof }) : null].filter(Boolean);
+}
+
+// En grand sur le ticket : programme · prof (la prof d'un cours donné, sauf si c'est moi)
+function enGrandCours(c) {
+  const prof = estDonne(c) ? (estAMoiCours(c) ? "" : c.prof_texte) : nomProf(c);
+  return [c.programme, prof].filter(Boolean).join(" · ");
 }
 
 // Créateur dont le nom est exactement celui tapé (sans accents ni majuscules)
@@ -180,11 +203,14 @@ function ticketCours(c) {
   const vus = stepsDuCours(c.id);
   const montres = vus.slice(0, 3).map((x) => el("span", { class: "puce", text: x.nom }));
   if (vus.length > 3) montres.push(el("span", { class: "puce", text: "+ " + (vus.length - 3) }));
-  const titre = c.titre || nomProf(c) || "Cours du " + jourCourt(c.jour);
-  const haut = [c.programme, estDonne(c) ? etiquetteCours(c) : c.titre && nomProf(c) ? nomProf(c) : ""].filter(Boolean).join(" · ");
+  // En grand : programme · prof (« DCS · Jade ») ; le titre en sous-titre. Sans programme ni prof : le titre en grand.
+  const grand = enGrandCours(c);
+  const titre = grand || c.titre || "Cours du " + jourCourt(c.jour);
+  const sousTitre = grand ? c.titre : null;
+  const haut = estDonne(c) && estAMoiCours(c) ? "Ton cours" : estInvitee(c) ? "Invitée par " + invitePar(c) : "";
   const attente = c.personne === App.uid && c.proposee_a ? "En attente de " + (App.prenomMembre(c.proposee_a) || "la prof") : null;
   return el("button", { type: "button", class: "ticket" + (estDonne(c) ? " donne" : ""), onclick: () => ouvrirFicheCours(c.id),
-    "aria-label": [jourLong(c.jour), haut, titre, c.salle, pluriel(vus.length, "step")].filter(Boolean).join(", ") },
+    "aria-label": [jourLong(c.jour), haut, titre, sousTitre, c.salle, pluriel(vus.length, "step")].filter(Boolean).join(", ") },
     el("span", { class: "talon", "aria-hidden": "true" },
       el("span", { class: "talon-semaine", text: formatJourSemaine.format(date).replace(".", "") }),
       el("span", { class: "talon-jour", text: String(Number(c.jour.slice(8, 10))) }),
@@ -192,9 +218,11 @@ function ticketCours(c) {
     el("span", { class: "trous", "aria-hidden": "true" }),
     el("span", { class: "ticket-corps", "aria-hidden": "true" },
       haut ? el("span", { class: "ticket-haut", text: haut }) : null,
-      el("span", { class: "ticket-prof", text: titre }),
-      c.salle ? el("span", { class: "ticket-salle", text: c.salle }) : null,
-      attente ? el("span", { class: "ticket-attente", text: attente }) : null,
+      grand ? el("span", { class: "ticket-prof" }, ...morceauxGrand(c)) : el("span", { class: "ticket-prof", text: titre }),
+      sousTitre ? el("span", { class: "ticket-titre", text: sousTitre }) : null,
+      c.salle || attente ? el("span", { class: "ticket-meta" },
+        c.salle ? el("span", { class: "ticket-salle" }, icone(ICONES.carte, 12, 2.4), c.salle) : null,
+        attente ? el("span", { class: "ticket-attente" }, icone(ICONES.horloge, 12, 2.6), attente) : null) : null,
       montres.length ? el("span", { class: "puces petites" }, montres) : el("span", { class: "ticket-salle", text: "Pas de step noté" })));
 }
 
@@ -214,10 +242,9 @@ function remplirFicheCours(c, id, retour) {
 
   c.append(el("div", { class: "feuille-haut" }, App.boutonRetour(retour),
     gere ? el("button", { type: "button", class: "bouton-principal", onclick: () => ouvrirFormulaireCours(cours.id) }, "Modifier") : null));
-  c.append(el("div", { class: "puces" },
-    el("span", { class: "puce" + (estDonne(cours) ? " sombre" : ""), text: etiquetteCours(cours) }),
-    cours.programme ? el("span", { class: "puce", text: cours.programme }) : null,
-    suivi ? el("span", { class: "puce verte" }, icone("M5 12l5 5 9-10", 12, 3), "Tu étais là") : null));
+  c.append(el("p", { class: "ligne-programme", text: enTeteCours(cours) || etiquetteCours(cours) }));
+  if (suivi) c.append(el("div", { class: "puces" }, el("span", { class: "puce verte" }, icone("M5 12l5 5 9-10", 12, 3), "Tu étais là")));
+  if (estInvitee(cours)) c.append(el("div", { class: "puces" }, el("span", { class: "puce verte" }, icone("M5 12l5 5 9-10", 12, 3), "Invitée par " + invitePar(cours))));
   c.append(el("h1", { text: jourLong(cours.jour) }));
   if (cours.titre) c.append(el("p", { class: "sous-titre", text: cours.titre }));
   if (cours.salle) c.append(el("p", { class: "sous-titre", text: cours.salle }));
@@ -239,8 +266,6 @@ function remplirFicheCours(c, id, retour) {
       avatar(prof),
       el("span", { class: "ligne-texte" }, el("span", { class: "petit", text: "Prof" }), el("span", { class: "ligne-titre", text: prof.nom })),
       icone(ICONES.chevron, 18, 2.4)));
-  } else if (!estDonne(cours) && cours.prof_texte) {
-    c.append(el("div", { class: "bloc" }, el("h2", { text: "Prof" }), el("p", { text: cours.prof_texte })));
   }
 
   // Présences : seulement pour la prof du cours (et Emma)
@@ -253,6 +278,14 @@ function remplirFicheCours(c, id, retour) {
         ? el("div", { class: "puces" }, eleves.map((id) => el("span", { class: "puce", text: App.prenomMembre(id) || "?" })))
         : el("p", { class: "petit", text: "Personne de cochée pour l'instant." }),
       el("p", { class: "aide" }, icone(ICONES.cadenas, 12, 2.4), " Les présentes voient les steps et les créateurs de ce cours. Retirer une élève lui retire l'accès.")));
+  }
+
+  // Cours suivi : avec qui (la personne qui l'a noté voit ses invitées)
+  if (!estDonne(cours) && cours.personne === App.uid && invitesDuCours(cours.id).length) {
+    const inv = invitesDuCours(cours.id);
+    c.append(el("div", { class: "bloc" }, el("h2", { text: "Avec qui · " + inv.length }),
+      el("div", { class: "puces" }, inv.map((id) => el("span", { class: "puce", text: App.prenomMembre(id) || "?" }))),
+      el("p", { class: "aide", text: "Elles voient ce cours dans leurs cours suivis, avec leurs notes à elles." })));
   }
 
   const vus = stepsDuCours(cours.id);
@@ -280,6 +313,18 @@ function remplirFicheCours(c, id, retour) {
   }
 
   c.append(blocNotesCours(cours.id));
+
+  // Invitée : retirer ce cours de mes cours suivis
+  if (estInvitee(cours)) {
+    const retirer = el("button", { type: "button", class: "bouton-secondaire" }, "Retirer de mes cours");
+    retirer.addEventListener("click", async () => {
+      retirer.disabled = true;
+      const { error } = await App.client.from("cours_invites").delete().eq("cours_id", cours.id).eq("personne", App.uid);
+      if (error) { message(erreurLisible(error), true); retirer.disabled = false; return; }
+      await App.chargerTout(); App.fermerFeuille(); message("Cours retiré"); App.rafraichir();
+    });
+    c.append(el("div", { class: "ligne-boutons" }, retirer));
+  }
 }
 
 // Mes notes sur un cours : pour moi seule (la prof ne voit pas celles des élèves, les élèves ne voient pas celles de la prof)
@@ -322,24 +367,25 @@ async function sauverNotesCours(coursId, texte) {
 // ---------- Présences (tiroir) : cocher les élèves présentes ----------
 // Les élèves cochées voient tout de suite les steps et les créateurs du cours.
 // Une prof peut aussi être élève dans le cours d'une autre prof (5f) ; jamais dans son propre cours.
-function choixEleves(cochees, profDuCours) {
+function choixEleves(cochees, profDuCours, invitation = false) {
   const zone = el("div", { class: "presences" });
   const recherche = el("input", { type: "search", placeholder: "Chercher", "aria-label": "Chercher une élève ou une prof", autocomplete: "off" });
   const liste = el("div", { class: "bloc-lignes" });
-  const eleves = App.donnees.membresListe.filter((m) => ((m.role === "eleve" || m.role === "prof") && m.id !== profDuCours) || cochees.has(m.id));
+  const mot = invitation ? "invitée" : "présente";
+  const eleves = App.donnees.membresListe.filter((m) => ((invitation || m.role === "eleve" || m.role === "prof") && m.id !== profDuCours) || cochees.has(m.id));
   function dessiner() {
     const mots = sansAccents(recherche.value).split(/\s+/).filter(Boolean);
     liste.replaceChildren();
     for (const m of eleves.filter((x) => mots.every((mot) => sansAccents(x.prenom).includes(mot)))) {
       const caseEleve = el("input", { type: "checkbox", checked: cochees.has(m.id), "aria-label": m.prenom });
-      caseEleve.addEventListener("change", () => { if (caseEleve.checked) cochees.add(m.id); else cochees.delete(m.id); compte.textContent = pluriel(cochees.size, "présente"); });
+      caseEleve.addEventListener("change", () => { if (caseEleve.checked) cochees.add(m.id); else cochees.delete(m.id); compte.textContent = pluriel(cochees.size, mot); });
       liste.append(el("label", { class: "ligne ligne-eleve" }, el("span", { class: "avatar-initiales", "aria-hidden": "true", text: m.prenom.slice(0, 2).toUpperCase() }),
         el("span", { class: "ligne-texte" }, el("span", { class: "ligne-titre", text: m.prenom })),
         m.role === "prof" ? el("span", { class: "puce", text: "Prof" }) : null, caseEleve));
     }
     if (!liste.childNodes.length) liste.append(el("p", { class: "petit", text: eleves.length ? "Personne ne s'appelle comme ça." : "Pas encore d'élève inscrite (Emma crée les comptes)." }));
   }
-  const compte = el("span", { class: "petit", text: pluriel(cochees.size, "présente") });
+  const compte = el("span", { class: "petit", text: pluriel(cochees.size, mot) });
   recherche.addEventListener("input", dessiner);
   dessiner();
   zone.append(el("label", { class: "champ-recherche" }, icone(ICONES.loupe, 18), recherche), liste, compte);
@@ -357,6 +403,16 @@ async function enregistrerPresences(coursId, cochees) {
     const { error } = await App.client.from("cours_eleves").insert(nouvelles);
     if (error) throw error;
   }
+}
+
+async function enregistrerInvitees(coursId, invitees) {
+  const avant = new Set(invitesDuCours(coursId));
+  for (const id of avant) if (!invitees.has(id)) {
+    const { error } = await App.client.from("cours_invites").delete().eq("cours_id", coursId).eq("personne", id);
+    if (error) throw error;
+  }
+  const nouvelles = [...invitees].filter((id) => !avant.has(id)).map((id) => ({ cours_id: coursId, personne: id }));
+  if (nouvelles.length) { const { error } = await App.client.from("cours_invites").insert(nouvelles); if (error) throw error; }
 }
 
 function ouvrirPresences(coursId) {
@@ -516,8 +572,9 @@ function ouvrirFormulaireCours(id, typeDepart = null) {
     rechercheCreateur.addEventListener("input", dessinerAbordes);
     dessinerAbordes();
 
-    // Élèves présentes (cours donné)
+    // Élèves présentes (cours donné) ; invitées (cours suivi d'Emma ou d'une prof)
     const cochees = new Set(cours ? elevesDuCours(cours.id) : []);
+    const invitees = new Set(cours ? invitesDuCours(cours.id) : []);
 
     // Type de cours (seulement pour un nouveau cours d'Emma ou d'une prof) ; il redessine les champs
     const segType = el("div", { class: "segments deux", role: "group", "aria-label": "Sorte de cours" });
@@ -539,6 +596,8 @@ function ouvrirFormulaireCours(id, typeDepart = null) {
         type === "donne" ? el("div", { class: "bloc" }, el("h2", { text: "Créateurs abordés" }), zoneAbordes, rechercheCreateur, resultatsCreateurs) : null,
         type === "donne" ? el("div", { class: "bloc" }, el("h2", { text: "Élèves présentes" }), choixEleves(cochees, cours ? cours.personne : App.uid),
           el("p", { class: "aide", text: "Les présentes voient les steps, les créateurs abordés et le lien de la choré." })) : null,
+        type === "perso" && App.estEditrice() ? el("div", { class: "bloc" }, el("h2", { text: "Avec qui ?" }), choixEleves(invitees, cours ? cours.personne : App.uid, true),
+          el("p", { class: "aide", text: "Elles verront ce cours dans leurs cours suivis (avec leurs notes à elles). Ça ne leur ouvre pas de nouveaux steps." })) : null,
         el("label", {}, "Lien de la choré", lien, type === "donne" ? el("span", { class: "aide", text: "Visible par les élèves présentes." }) : null),
         el("label", {}, "Mes notes (toi seule)", notes),
       ].filter(Boolean));
@@ -615,6 +674,7 @@ function ouvrirFormulaireCours(id, typeDepart = null) {
           if (ajouts.length) { const { error } = await App.client.from("cours_createurs").insert(ajouts); if (error) throw error; }
           await enregistrerPresences(coursId, cochees);
         }
+        if (type === "perso" && App.estEditrice()) await enregistrerInvitees(coursId, invitees);
         if (notes.value.trim() !== notesDuCours(coursId)) {
           if (!(await sauverNotesCours(coursId, notes.value))) throw new Error("Notes non enregistrées");
         }
