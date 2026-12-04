@@ -390,9 +390,41 @@ function ouvrirDe(bibliothequeDepart) {
         : el("div", { class: "vide", text: "Aucun step ne correspond à ces réglages." }),
       tires.length && tires.length < reglagesDe.nombre ? el("p", { class: "aide", text: "Seulement " + pluriel(tires.length, "step") + " correspond" + (tires.length > 1 ? "ent" : "") + " à ces réglages." }) : null,
       el("div", { class: "ligne-boutons" },
-        el("button", { type: "button", class: "bouton-tirer", disabled: !candidats.length, onclick: () => resultat(c) }, iconeDe(24), el("span", { text: "Relancer" })),
+        el("button", { type: "button", class: "bouton-tirer", disabled: !candidats.length, onclick: () => resultat(c) }, el("span", { class: "de-icone" }, iconeDe(24)), el("span", { text: "Relancer" })),
         el("button", { type: "button", class: "bouton-secondaire", onclick: () => reglages(c) }, "Réglages"))].filter(Boolean));
+    roulerTirage(c, candidats);
   }
+}
+
+// Le dé roule : l'icône tourne et les noms défilent comme une machine à sous avant de s'arrêter (spinning counter), d'après transitions.dev
+function roulerTirage(c, candidats) {
+  if (mouvementReduit() || candidats.length < 2) return;
+  const de = c.querySelector(".de-icone");
+  if (de) rejouer(de, "roule");
+  c.querySelectorAll(".bloc-lignes .ligne").forEach((ligne, i) => {
+    const titre = ligne.querySelector(".ligne-titre");
+    const texte = titre && titre.firstChild;
+    if (!texte || texte.nodeType !== Node.TEXT_NODE) return;
+    const final = texte.textContent;
+    const autres = candidats.map((s) => s.nom).filter((n) => n !== final);
+    ligne.classList.add("en-tirage");
+    const fin = Date.now() + 650 + i * 200;   // les lignes s'arrêtent l'une après l'autre
+    let attente = 50;
+    const tic = () => {
+      if (!ligne.isConnected) return;   // relancé ou fermé entre-temps
+      if (Date.now() >= fin) {
+        texte.textContent = final;
+        ligne.classList.remove("en-tirage");
+        rejouer(titre, "pose");
+        return;
+      }
+      texte.textContent = autres[Math.floor(Math.random() * autres.length)];
+      rejouer(titre, "roule-nom");
+      attente *= 1.18;   // ralentit petit à petit
+      setTimeout(tic, attente);
+    };
+    tic();
+  });
 }
 
 App.enregistrerOnglet("steps", { titre: "Steps", icone: ICONES.steps, dessiner: dessinerSteps });
@@ -467,6 +499,21 @@ function remplirFicheStep(c, id) {
 }
 
 // ---------- Ma bibliothèque (partie privée de la fiche) ----------
+// Le bouton devient « coché » avec un petit rebond et une gerbe de points (like button), d'après transitions.dev
+function aimer(bouton, texte) {
+  const gerbe = el("span", { class: "aime-gerbe", "aria-hidden": "true" });
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * 2 * Math.PI + Math.random() * 0.4, distance = 18 + Math.random() * 8;
+    const point = el("i");
+    point.style.setProperty("--px", Math.cos(angle) * distance + "px");
+    point.style.setProperty("--py", Math.sin(angle) * distance + "px");
+    point.style.setProperty("--pdelai", Math.round(Math.random() * 60) + "ms");
+    gerbe.append(point);
+  }
+  bouton.replaceChildren(el("span", { class: "aime-icone" }, icone("M5 12.5l4.5 4.5L19 7.5", 18, 2.8), gerbe), texte);
+  bouton.classList.add("aime");
+}
+
 function blocBiblio(stepId) {
   const vus = coursParStep().get(stepId) || [];
   const p = App.donnees.perso.get(stepId) || { notes: null, dans_biblio: false, reperes: null, video: null };
@@ -479,11 +526,15 @@ function blocBiblio(stepId) {
     return el("div", { class: "bloc biblio-absent" },
       el("h2", { class: "titre-biblio", text: "Pas encore dans ta bibliothèque" }),
       el("p", { class: "petit", text: "Il y entrera tout seul dès que tu le noteras dans un cours. Appris ailleurs (stage, soirée, vidéo) ? Ajoute-le toi-même." }),
-      ecrire ? el("div", { class: "ligne-boutons" }, el("button", { type: "button", class: "bouton-principal", onclick: async (e) => {
-        e.currentTarget.disabled = true;
-        if (await sauverPerso(stepId, { dans_biblio: true })) { message("Ajouté à ta bibliothèque"); App.rafraichir(); }
-        else e.currentTarget.disabled = false;
-      } }, icone(ICONES.plus, 18, 2.6), "Ajouter à ma bibliothèque")) : null);
+      ecrire ? el("div", { class: "ligne-boutons" }, el("button", { type: "button", class: "bouton-principal bouton-aime", onclick: async (e) => {
+        const bouton = e.currentTarget;
+        bouton.disabled = true;
+        if (!(await sauverPerso(stepId, { dans_biblio: true }))) { bouton.disabled = false; return; }
+        message("Ajouté à ta bibliothèque");
+        if (mouvementReduit()) { App.rafraichir(); return; }
+        aimer(bouton, "Dans ta bibliothèque");
+        setTimeout(App.rafraichir, 700);   // on laisse le temps de voir le « pop »
+      } }, el("span", { class: "aime-icone" }, icone(ICONES.plus, 18, 2.6)), "Ajouter à ma bibliothèque")) : null);
   }
 
   const bloc = el("div", { class: "bloc prive" });

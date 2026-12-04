@@ -127,6 +127,17 @@ Dans Supabase → SQL Editor, dans cet ordre :
 - Si Emma envoie ce cours à la prof et qu'elle le valide, les invitées deviennent présentes dans son cours donné (la prof peut en décocher).
 - La base l'impose (test 04) ; les invitations sont dans la sauvegarde (`09`) et la restauration (`10`).
 
+## ✨ Mouvements (version 5i)
+
+- Une fiche s'ouvre en glissant depuis la droite et repart en glissant ; changer d'onglet fait glisser le contenu du côté de l'onglet touché.
+- Le tiroir du dé monte du bas ; le dé roule : l'icône tourne et les noms défilent comme une machine à sous avant de se poser sur les steps tirés.
+- Les choix à une seule réponse (Cours donnés / Cours suivis, Par créateur / A → Z, Époque…) : le fond noir glisse d'un bouton à l'autre.
+- Cases à cocher : la coche se dessine. Message « Enregistré » : il descend avec une petite coche animée. Erreur : le message secoue ; mauvais mot de passe : les champs secouent et passent en rouge.
+- « Ajouter à ma bibliothèque » : le bouton passe en magenta avec un petit rebond et une gerbe de points.
+- Les boutons s'enfoncent un peu sous le doigt.
+- 📵 Si **« Réduire les animations »** est activé sur le téléphone (iPhone : Réglages → Accessibilité → Mouvement), plus aucun mouvement : tout s'affiche directement.
+- Valeurs reprises des transitions gratuites de [transitions.dev](https://transitions.dev) (licence Transitions.dev : utilisation libre dans nos projets, pas de redistribution de la collection). Rien à installer : quelques lignes dans `style.css` et `app.js`.
+
 ## 📱 Appareils (script 14)
 
 - Un appareil = une connexion sur un téléphone ou un ordi (l'appli installée et Safari comptent pour deux). L'appli l'enregistre juste après la connexion.
@@ -163,7 +174,7 @@ Tous les scripts sont rejouables sans erreur.
 
 - `index.html`, `style.css` (couleurs, lettres d'affiche, tickets, frise…)
 - `config.js` : adresse du projet et clé publique (jamais de clé secrète)
-- `app.js` : connexion, chargement des données, onglets, fiches, photos (liens signés)
+- `app.js` : connexion, chargement des données, onglets, fiches, photos (liens signés), mouvements (glissements, pilule des choix, messages)
 - `steps.js` : onglet Steps (« Commune | Ma bibliothèque », filtres sur une ligne, tri « Par créateur | A → Z », dé avec réglages), fiche d'un step avec son bloc « Ma bibliothèque »
 - `createurs.js` : liste des créateurs (mode « Liste » de l'onglet Carte), fiches crew et personne, membres, photos de profil (avec cadrage)
 - `cours.js` : onglet Cours (privé, pour chaque membre, copines comprises : chacune ne voit que ses cours ; un ticket par cours)

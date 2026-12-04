@@ -503,3 +503,130 @@ label.ligne.ligne-eleve { flex-direction: row; align-items: center; gap: 14px; m
 
 /* Repère « vidéo disponible » à droite du nom d'un step (5g) */
 .repere-video { display: inline-flex; vertical-align: -2px; margin-left: 6px; color: var(--encre); }
+
+/* ---------- Mouvements (étape 5i) ----------
+   Valeurs reprises des transitions gratuites de transitions.dev (© Jakub Antalik, licence Transitions.dev) :
+   page-side-by-side, panel-reveal, tabs-sliding, toast, checkbox-check, success-check, error-state-shake,
+   spinning-counter et icon-swap (le dé), like-button (Ajouter à ma bibliothèque).
+   « Réduire les animations » activé sur le téléphone → plus aucun mouvement (en bas). */
+:root {
+  --mvt-doux: cubic-bezier(0.22, 1, 0.36, 1);   /* courbe commune de transitions.dev */
+  --mvt-rapide: 150ms;
+  --mvt-normal: 250ms;
+  --mvt-lent: 350ms;
+  --mvt-page: 420ms;       /* fiche et onglets : plus lent que le réglage d'origine (250 ms), à la demande */
+  --mvt-page-sortie: 300ms;
+}
+
+/* Fiche qui s'ouvre : elle arrive de la droite (page side-by-side) */
+@keyframes mvt-entre-droite { from { opacity: 0; transform: translateX(32px); filter: blur(3px); } }
+@keyframes mvt-entre-gauche { from { opacity: 0; transform: translateX(-32px); filter: blur(3px); } }
+@keyframes mvt-sort-droite { to { opacity: 0; transform: translateX(32px); filter: blur(3px); } }
+.feuille.entre { animation: mvt-entre-droite var(--mvt-page) var(--mvt-doux); }
+.feuille.sort { animation: mvt-sort-droite var(--mvt-page-sortie) var(--mvt-doux) forwards; pointer-events: none; }
+
+/* Tiroir du dé : le fond s'assombrit, le panneau monte du bas (panel reveal) */
+@keyframes mvt-fond { from { background-color: rgba(30, 30, 28, 0); } }
+@keyframes mvt-monte { from { opacity: 0; transform: translateY(100px); filter: blur(2px); } }
+@keyframes mvt-descend { to { opacity: 0; transform: translateY(100px); filter: blur(2px); } }
+@keyframes mvt-fond-part { to { background-color: rgba(30, 30, 28, 0); } }
+.feuille.tiroir.entre { animation: mvt-fond 400ms var(--mvt-doux); }
+.feuille.tiroir.entre .feuille-contenu { animation: mvt-monte 400ms var(--mvt-doux); }
+.feuille.tiroir.sort { animation: mvt-fond-part var(--mvt-lent) var(--mvt-doux) forwards; }
+.feuille.tiroir.sort .feuille-contenu { animation: mvt-descend var(--mvt-lent) var(--mvt-doux) forwards; }
+
+/* Changement d'onglet : le contenu glisse un peu du côté de l'onglet touché */
+#appli { overflow-x: clip; }   /* pendant le glissement, rien ne dépasse à droite (sinon le téléphone dézoome) */
+#contenu.entre-droite { animation: mvt-entre-droite var(--mvt-page) var(--mvt-doux); }
+#contenu.entre-gauche { animation: mvt-entre-gauche var(--mvt-page) var(--mvt-doux); }
+
+/* Choix à une seule réponse (segments, tri) : le fond noir glisse d'un bouton à l'autre (tabs sliding) */
+.segments, .tri { position: relative; }   /* repère des boutons pour placer la pilule */
+.a-pilule > button { position: relative; z-index: 1; transition: color var(--mvt-normal) var(--mvt-doux); }
+.a-pilule > button[aria-pressed=true] { background: transparent; }
+.pilule { position: absolute; top: 0; left: 0; z-index: 0; pointer-events: none; background: var(--encre);
+  border-radius: 18px; transition: transform var(--mvt-normal) var(--mvt-doux), width var(--mvt-normal) var(--mvt-doux); }
+.tri .pilule { border-radius: 16px; }
+
+/* Petit message en haut : il descend en douceur (toast), plus vite quand il repart */
+#message { display: flex; align-items: center; gap: 8px; transform: translateY(-16px) scale(0.97); filter: blur(2px);
+  transition: opacity var(--mvt-normal) var(--mvt-doux), transform var(--mvt-normal) var(--mvt-doux), filter var(--mvt-normal) var(--mvt-doux); }
+#message.visible { transform: none; filter: none;
+  transition: opacity var(--mvt-lent) var(--mvt-doux), transform var(--mvt-lent) var(--mvt-doux), filter var(--mvt-lent) var(--mvt-doux); }
+
+/* Coche qui se dessine dans le message « Enregistré » (success check) */
+.coche-ok { display: inline-block; flex-shrink: 0; opacity: 0;
+  animation: mvt-coche-fondu 500ms var(--mvt-doux) forwards, mvt-coche-tourne 500ms var(--mvt-doux) forwards,
+    mvt-coche-net 500ms var(--mvt-doux) forwards, mvt-coche-rebond 500ms cubic-bezier(0.34, 1.35, 0.64, 1) forwards; }
+.coche-ok svg { display: block; overflow: visible; }
+.coche-ok path { stroke-dasharray: 20; stroke-dashoffset: 20; animation: mvt-trace 500ms var(--mvt-doux) 80ms forwards; }
+@keyframes mvt-coche-fondu { to { opacity: 1; } }
+@keyframes mvt-coche-tourne { from { transform: rotate(80deg); } to { transform: rotate(0deg); } }
+@keyframes mvt-coche-net { from { filter: blur(10px); } to { filter: blur(0); } }
+@keyframes mvt-coche-rebond { from { translate: 0 40px; } to { translate: 0 0; } }
+@keyframes mvt-trace { to { stroke-dashoffset: 0; } }
+
+/* Erreur : le message ou les champs secouent (error state shake : 80, 60, 80, 60 ms) */
+@keyframes mvt-secoue {
+  0% { transform: translateX(0); animation-timing-function: var(--mvt-doux); }
+  28.57% { transform: translateX(6px); animation-timing-function: var(--mvt-doux); }
+  57.14% { transform: translateX(-6px); animation-timing-function: var(--mvt-doux); }
+  78.57% { transform: translateX(4px); }
+  100% { transform: translateX(0); }
+}
+.secoue { animation: mvt-secoue 280ms linear; }
+#ecran-connexion input { transition: border-color 280ms ease-out; }
+#ecran-connexion input.en-erreur { border-color: var(--rouge); transition: border-color 150ms ease-out; }
+
+/* Cases à cocher : la coche se trace de gauche à droite (checkbox check) */
+input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex-shrink: 0; width: 24px; height: 24px; margin: 0;
+  border: 2px solid var(--encre); border-radius: 7px; background: var(--blanc); cursor: pointer;
+  transition: background-color var(--mvt-rapide) var(--mvt-doux); }
+input[type=checkbox]::after { content: ""; position: absolute; inset: 0; background: var(--blanc);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 18px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 18px no-repeat;
+  clip-path: inset(0 100% 0 0); transition: clip-path var(--mvt-rapide) var(--mvt-doux); }
+input[type=checkbox]:checked { background: var(--encre); }
+input[type=checkbox]:checked::after { clip-path: inset(0 0 0 0); transition: clip-path var(--mvt-lent) var(--mvt-doux); }
+input[type=checkbox]:disabled { opacity: 0.4; cursor: default; }
+input[type=checkbox]:focus-visible { outline: 3px solid var(--or); outline-offset: 2px; }
+
+/* Boutons : ils s'enfoncent un peu sous le doigt */
+.bouton-principal, .bouton-secondaire, .bouton-danger, .bouton-rond, .bouton-hasard, .bouton-retour, .filtre, .ligne,
+.pastille-profil, #barre button, .segments button, .tri button, .groupe-tete { transition: transform var(--mvt-rapide) var(--mvt-doux); }
+.bouton-principal:active:not(:disabled), .bouton-secondaire:active:not(:disabled), .bouton-danger:active:not(:disabled),
+.bouton-rond:active:not(:disabled), .bouton-hasard:active:not(:disabled), .bouton-retour:active, .filtre:active:not(:disabled),
+.ligne:active, .pastille-profil:active, #barre button:active, .groupe-tete:active { transform: scale(0.97); }
+
+/* Le dé roule : l'icône tourne, les noms défilent puis se posent (spinning counter + icon swap) */
+.de-icone { display: inline-flex; }
+.de-icone.roule { animation: mvt-de 700ms var(--mvt-doux); }
+@keyframes mvt-de { 0% { transform: rotate(0) scale(1); } 35% { transform: rotate(220deg) scale(0.8); } 100% { transform: rotate(360deg) scale(1); } }
+.en-tirage { pointer-events: none; }
+.ligne .ligne-sous, .ligne .avatar, .ligne .lettre, .ligne .repere-video { transition: opacity var(--mvt-normal) var(--mvt-doux); }
+.en-tirage .ligne-sous, .en-tirage .avatar, .en-tirage .lettre, .en-tirage .repere-video { opacity: 0; }
+.roule-nom { animation: mvt-roule 90ms linear; }
+@keyframes mvt-roule { from { transform: translateY(-55%); opacity: 0.25; filter: blur(2px); } }
+.pose { animation: mvt-pose 450ms cubic-bezier(0.34, 1.36, 0.64, 1); }
+@keyframes mvt-pose { from { transform: translateY(-40%) scale(0.92); opacity: 0.3; filter: blur(2px); } }
+
+/* Ajouter à ma bibliothèque : rebond et gerbe de points (like button) */
+.aime-icone { position: relative; display: inline-flex; }
+.bouton-aime.aime { background: var(--magenta); opacity: 1; }
+.bouton-aime.aime .aime-icone { animation: mvt-aime 350ms cubic-bezier(0.34, 1.96, 0.64, 1); }
+@keyframes mvt-aime { 0% { transform: scale(1); } 30% { transform: scale(0.7); } 100% { transform: scale(1); } }
+.aime-gerbe { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; color: var(--or); }
+.aime-gerbe i { position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: 0;
+  animation: mvt-gerbe 600ms ease-out var(--pdelai, 0ms) forwards; }
+@keyframes mvt-gerbe {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.4); }
+  20% { opacity: 1; transform: translate(calc(var(--px) * 0.25), calc(var(--py) * 0.25)) scale(1); }
+  100% { opacity: 0; transform: translate(var(--px), var(--py)) scale(0.6); }
+}
+
+/* Réduire les animations (réglage du téléphone) : tout s'affiche directement */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .coche-ok { opacity: 1; }
+  .coche-ok path { stroke-dashoffset: 0; }
+}

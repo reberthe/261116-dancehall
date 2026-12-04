@@ -152,11 +152,68 @@ function ecrireLocal(cle, valeur) {
 let minuterieMessage = null;
 function message(texte, erreur = false) {
   const zone = document.getElementById("message");
-  zone.textContent = texte;
+  const coche = erreur ? null : el("span", { class: "coche-ok", "aria-hidden": "true" }, icone("M5 12.5l4.5 4.5L19 7.5", 20, 2.6));
+  zone.replaceChildren(...[coche, document.createTextNode(texte)].filter(Boolean));
   zone.className = "visible" + (erreur ? " erreur-msg" : "");
+  if (erreur) secouer(zone);
   clearTimeout(minuterieMessage);
   minuterieMessage = setTimeout(() => { zone.className = ""; }, erreur ? 5000 : 2500);
 }
+
+// ---------- Mouvements (transitions.dev) ----------
+// « Réduire les animations » activé sur le téléphone ?
+const mouvementReduit = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Rejoue une animation CSS : on retire la classe, on force le navigateur à recalculer, on la remet
+function rejouer(element, classe) {
+  element.classList.remove(classe);
+  void element.offsetWidth;
+  element.classList.add(classe);
+}
+function secouer(element) {
+  rejouer(element, "secoue");
+  setTimeout(() => element.classList.remove("secoue"), 300);
+}
+// Choix à une seule réponse (.segments, .tri) : une « pilule » noire glisse sous le bouton choisi.
+// L'appli redessine souvent ces boutons : on garde la dernière position de chaque groupe (par son aria-label)
+// pour faire partir la pilule de l'ancien bouton.
+const positionsPilules = new Map();
+function poserPilule(pilule, p, anime) {
+  if (!anime) pilule.style.transition = "none";
+  pilule.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  pilule.style.width = p.l + "px";
+  pilule.style.height = p.h + "px";
+  if (!anime) { void pilule.offsetWidth; pilule.style.transition = ""; }
+}
+function placerPilules(sansAnimation = false) {
+  for (const groupe of document.querySelectorAll(".segments, .tri")) {
+    const choisis = groupe.querySelectorAll(":scope > button[aria-pressed=true]");
+    let pilule = groupe.querySelector(":scope > .pilule");
+    if (choisis.length !== 1 || !groupe.getClientRects().length) {   // plusieurs choix possibles, aucun, ou caché
+      if (pilule) pilule.remove();
+      groupe.classList.remove("a-pilule");
+      continue;
+    }
+    const b = choisis[0];
+    const cible = { x: b.offsetLeft, y: b.offsetTop, l: b.offsetWidth, h: b.offsetHeight };
+    const cle = groupe.getAttribute("aria-label") || "";
+    if (!pilule) {
+      pilule = el("span", { class: "pilule", "aria-hidden": "true" });
+      groupe.prepend(pilule);
+      groupe.classList.add("a-pilule");
+      poserPilule(pilule, positionsPilules.get(cle) || cible, false);
+    }
+    poserPilule(pilule, cible, !sansAnimation && !mouvementReduit());
+    positionsPilules.set(cle, cible);
+  }
+}
+// On surveille la page : dès que des boutons sont redessinés ou changent d'état, on replace les pilules
+let pilulesEnAttente = false;
+new MutationObserver(() => {
+  if (pilulesEnAttente) return;
+  pilulesEnAttente = true;
+  requestAnimationFrame(() => { pilulesEnAttente = false; placerPilules(); });
+}).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "hidden"] });
+window.addEventListener("resize", () => placerPilules(true));
 
 // Pas de réseau ? (Chrome : « Failed to fetch », Safari : « Load failed », Firefox : « NetworkError »)
 function estErreurReseau(erreur) {
@@ -201,7 +258,7 @@ App.modif = (table, id) => App.donnees.modifs.get(table + ":" + id) || null;
 // ---------- Feuilles plein écran ----------
 // Si `redessinable` est vrai, la feuille est redessinée après chaque enregistrement (fiches, pas formulaires)
 App.ouvrirFeuille = function (construire, redessinable = false) {
-  const feuille = el("div", { class: "feuille", role: "dialog", "aria-modal": "true" });
+  const feuille = el("div", { class: "feuille entre", role: "dialog", "aria-modal": "true" });
   const contenu = el("div", { class: "feuille-contenu" });
   feuille.append(contenu);
   document.getElementById("feuilles").append(feuille);
@@ -226,10 +283,19 @@ App.rafraichir = function () {
 };
 App.fermerFeuille = function () {
   const f = App.feuilles.pop();
-  if (f) f.remove();
+  if (f) retirerFeuille(f);
   if (!App.feuilles.length) document.body.style.overflow = "";
   App.verifierRetour();
 };
+
+// La fiche fermée repart en glissant, puis disparaît (tout de suite si « Réduire les animations »)
+function retirerFeuille(f) {
+  if (mouvementReduit()) { f.remove(); return; }
+  f.classList.remove("entre");
+  f.classList.add("sort");
+  f.addEventListener("animationend", (e) => { if (e.target === f) f.remove(); });
+  setTimeout(() => f.remove(), 600);   // filet de sécurité
+}
 
 // ---------- Bouton retour d'Android (et geste retour) ----------
 // Tant qu'une fiche, un tiroir ou le panneau d'un lieu est ouvert, l'appli garde UNE page en plus dans l'historique.
@@ -415,7 +481,13 @@ App.dessinerBarre = function () {
     barre.append(el("button", {
       type: "button",
       "aria-current": id === App.ongletActif ? "page" : null,
-      onclick: () => { App.ongletActif = id; ecrireLocal("onglet", id); App.dessinerBarre(); App.redessiner(); window.scrollTo(0, 0); },
+      onclick: () => {
+        const avant = App.ordreOnglets.indexOf(App.ongletActif), apres = App.ordreOnglets.indexOf(id);
+        App.ongletActif = id; ecrireLocal("onglet", id); App.dessinerBarre(); App.redessiner(); window.scrollTo(0, 0);
+        const contenu = document.getElementById("contenu");
+        contenu.classList.remove("entre-droite", "entre-gauche");
+        if (apres !== avant) rejouer(contenu, apres > avant ? "entre-droite" : "entre-gauche");
+      },
     }, icone(onglet.icone, 24, id === App.ongletActif ? 2.2 : 2), onglet.titre));
   }
 };
@@ -658,6 +730,16 @@ App.deconnecter = async function () {
   montrer("ecran-connexion");
 };
 
+// Mauvais e-mail ou mot de passe : les champs secouent et passent en rouge 3 secondes
+function erreurConnexion() {
+  for (const champ of document.querySelectorAll("#form-connexion input")) {
+    champ.classList.add("en-erreur");
+    secouer(champ);
+    clearTimeout(champ.minuterie);
+    champ.minuterie = setTimeout(() => champ.classList.remove("en-erreur"), 3300);
+  }
+}
+
 App.demarrer = async function () {
   if (!window.supabase || typeof CONFIG === "undefined") {   // CONFIG est une constante, pas une propriété de window
     document.body.textContent = "Impossible de charger l'appli (fichier manquant ou bloqué).";
@@ -672,12 +754,13 @@ App.demarrer = async function () {
     zoneErreur.textContent = "";
     const email = document.getElementById("connexion-email").value.trim();
     const mdp = document.getElementById("connexion-mdp").value;
-    if (!email || !mdp) { zoneErreur.textContent = "Remplis l'e-mail et le mot de passe."; return; }
+    if (!email || !mdp) { zoneErreur.textContent = "Remplis l'e-mail et le mot de passe."; erreurConnexion(); return; }
     bouton.disabled = true;
     const { error } = await App.client.auth.signInWithPassword({ email, password: mdp });
     bouton.disabled = false;
     if (error) {
       zoneErreur.textContent = /invalid/i.test(error.message) ? "E-mail ou mot de passe incorrect." : erreurLisible(error);
+      erreurConnexion();
       return;
     }
     document.getElementById("connexion-mdp").value = "";
