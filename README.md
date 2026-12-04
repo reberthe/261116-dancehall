@@ -135,6 +135,7 @@ Dans Supabase → SQL Editor, dans cet ordre :
 - Cases à cocher : la coche se dessine. Message « Enregistré » : il descend avec une petite coche animée. Erreur : le message secoue ; mauvais mot de passe : les champs secouent et passent en rouge.
 - « Ajouter à ma bibliothèque » : le bouton passe en magenta avec un petit rebond et une gerbe de points.
 - Les boutons s'enfoncent un peu sous le doigt.
+- 🍏 Contournement d'un bug d'iOS 26 (version 5i3) : après la fermeture du clavier, la barre du bas pouvait flotter au milieu de l'écran ; l'appli fait recalculer sa position. Si ça arrive encore : faire défiler un peu, ou fermer et rouvrir l'appli.
 - 📵 Si **« Réduire les animations »** est activé sur le téléphone (iPhone : Réglages → Accessibilité → Mouvement), plus aucun mouvement : tout s'affiche directement.
 - Valeurs reprises des transitions gratuites de [transitions.dev](https://transitions.dev) (licence Transitions.dev : utilisation libre dans nos projets, pas de redistribution de la collection). Rien à installer : quelques lignes dans `style.css` et `app.js`.
 

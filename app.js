@@ -176,6 +176,7 @@ function secouer(element) {
 // Choix à une seule réponse (.segments, .tri) : une « pilule » noire glisse sous le bouton choisi.
 // L'appli redessine souvent ces boutons : on garde la dernière position de chaque groupe (par son aria-label)
 // pour faire partir la pilule de l'ancien bouton.
+let glissementsOnglet = 0;   // compte les changements d'onglet (pour ne retirer que la classe du dernier)
 const positionsPilules = new Map();
 function poserPilule(pilule, p, anime) {
   if (!anime) pilule.style.transition = "none";
@@ -214,6 +215,25 @@ new MutationObserver(() => {
   requestAnimationFrame(() => { pilulesEnAttente = false; placerPilules(); });
 }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-pressed", "hidden"] });
 window.addEventListener("resize", () => placerPilules(true));
+
+// ---------- Contournement d'un bug d'iOS 26 ----------
+// Après la fermeture du clavier, iOS laisse parfois la zone visible décalée : la barre du bas (« fixed »)
+// flotte au milieu de l'écran. Quand le clavier se ferme, on fait recalculer la position au téléphone :
+// un défilement d'un pixel aller-retour, et la barre cachée puis remontrée.
+function recalerApresClavier() {
+  setTimeout(() => {
+    const actif = document.activeElement;
+    if (actif && actif.matches("input, textarea, select")) return;   // on est passé dans un autre champ : clavier encore ouvert
+    const x = window.scrollX, y = window.scrollY;
+    window.scrollTo(x, y + 1);
+    window.scrollTo(x, y);
+    const barre = document.getElementById("barre");
+    if (barre) { barre.style.display = "none"; void barre.offsetHeight; barre.style.display = ""; }
+  }, 350);   // le temps que le clavier finisse de descendre
+}
+document.addEventListener("focusout", (e) => {
+  if (e.target instanceof Element && e.target.matches("input, textarea, select")) recalerApresClavier();
+});
 
 // Pas de réseau ? (Chrome : « Failed to fetch », Safari : « Load failed », Firefox : « NetworkError »)
 function estErreurReseau(erreur) {
@@ -486,7 +506,12 @@ App.dessinerBarre = function () {
         App.ongletActif = id; ecrireLocal("onglet", id); App.dessinerBarre(); App.redessiner(); window.scrollTo(0, 0);
         const contenu = document.getElementById("contenu");
         contenu.classList.remove("entre-droite", "entre-gauche");
-        if (apres !== avant) rejouer(contenu, apres > avant ? "entre-droite" : "entre-gauche");
+        if (apres !== avant) {
+          rejouer(contenu, apres > avant ? "entre-droite" : "entre-gauche");
+          // le glissement fini, on retire la classe (et donc la coupure de ce qui dépasse)
+          const numero = ++glissementsOnglet;
+          setTimeout(() => { if (numero === glissementsOnglet) contenu.classList.remove("entre-droite", "entre-gauche"); }, 500);
+        }
       },
     }, icone(onglet.icone, 24, id === App.ongletActif ? 2.2 : 2), onglet.titre));
   }

@@ -536,9 +536,12 @@ label.ligne.ligne-eleve { flex-direction: row; align-items: center; gap: 14px; m
 .feuille.tiroir.sort .feuille-contenu { animation: mvt-descend var(--mvt-lent) var(--mvt-doux) forwards; }
 
 /* Changement d'onglet : le contenu glisse un peu du côté de l'onglet touché */
-#appli { overflow-x: clip; }   /* pendant le glissement, rien ne dépasse à droite (sinon le téléphone dézoome) */
-#contenu.entre-droite { animation: mvt-entre-droite var(--mvt-page) var(--mvt-doux); }
-#contenu.entre-gauche { animation: mvt-entre-gauche var(--mvt-page) var(--mvt-doux); }
+/* Ce sont les morceaux de l'onglet qui glissent, et #contenu coupe ce qui dépasse, seulement pendant le glissement.
+   Jamais de « overflow » sur un bloc qui contient la barre du bas : sur iPhone, Safari place alors mal les éléments
+   « fixed » (bug de la 5i : la barre du bas remontait au milieu de l'écran). */
+#contenu.entre-droite, #contenu.entre-gauche { overflow-x: clip; }
+#contenu.entre-droite > * { animation: mvt-entre-droite var(--mvt-page) var(--mvt-doux); }
+#contenu.entre-gauche > * { animation: mvt-entre-gauche var(--mvt-page) var(--mvt-doux); }
 
 /* Choix à une seule réponse (segments, tri) : le fond noir glisse d'un bouton à l'autre (tabs sliding) */
 .segments, .tri { position: relative; }   /* repère des boutons pour placer la pilule */
